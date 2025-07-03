@@ -50,19 +50,7 @@ class PhotoBoothActivity : AppCompatActivity() {
             )
         }
 
-        // Add countdown overlay programmatically
-        countdownText = TextView(this).apply {
-            textSize = 120f
-            setTextColor(resources.getColor(android.R.color.white, null))
-            setBackgroundColor(0x80000000.toInt())
-            visibility = View.GONE
-            textAlignment = View.TEXT_ALIGNMENT_CENTER
-        }
-        val layout = findViewById<androidx.constraintlayout.widget.ConstraintLayout>(R.id.rootConstraintLayout)
-        layout.addView(countdownText, androidx.constraintlayout.widget.ConstraintLayout.LayoutParams(
-            androidx.constraintlayout.widget.ConstraintLayout.LayoutParams.MATCH_PARENT,
-            androidx.constraintlayout.widget.ConstraintLayout.LayoutParams.MATCH_PARENT
-        ))
+        countdownText = findViewById(R.id.countdownText)
 
         val takePhotoButton = findViewById<Button>(R.id.takePhotoButton)
         takePhotoButton.setOnClickListener {

@@ -34,6 +34,11 @@
        android:exported="true"
        android:label="Photo Booth"
        android:theme="@style/Theme.PhotoboothApp" />
+   <activity
+       android:name=".PhotoPreviewActivity"
+       android:exported="true"
+       android:label="Photo Preview"
+       android:theme="@style/Theme.PhotoboothApp" />
     </application>
 
 </manifest>

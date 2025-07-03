@@ -86,4 +86,19 @@
         android:layout_marginStart="32dp"
         android:layout_marginEnd="32dp" />
 
+    <!-- Countdown overlay centered on camera preview -->
+    <TextView
+        android:id="@+id/countdownText"
+        android:layout_width="0dp"
+        android:layout_height="0dp"
+        app:layout_constraintStart_toStartOf="@id/previewView"
+        app:layout_constraintEnd_toEndOf="@id/previewView"
+        app:layout_constraintTop_toTopOf="@id/previewView"
+        app:layout_constraintBottom_toBottomOf="@id/previewView"
+        android:textSize="120sp"
+        android:textColor="#FFFFFF"
+        android:background="#80000000"
+        android:gravity="center"
+        android:visibility="gone" />
+
 </androidx.constraintlayout.widget.ConstraintLayout> 

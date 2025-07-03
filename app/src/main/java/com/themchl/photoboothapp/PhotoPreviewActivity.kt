@@ -13,7 +13,7 @@ class PhotoPreviewActivity : AppCompatActivity() {
 
         val imageView = findViewById<ImageView>(R.id.capturedImageView)
         val retakeButton = findViewById<Button>(R.id.retakeButton)
-        val saveButton = findViewById<Button>(R.id.saveButton)
+//        val saveButton = findViewById<Button>(R.id.saveButton)
 
         val photoPath = intent.getStringExtra("photoPath")
         if (photoPath != null) {
@@ -24,9 +24,9 @@ class PhotoPreviewActivity : AppCompatActivity() {
         retakeButton.setOnClickListener {
             finish() // Go back to camera
         }
-        saveButton.setOnClickListener {
-            // For now, just go back to home
-            finishAffinity()
-        }
+//        saveButton.setOnClickListener {
+//            // For now, just go back to home
+//            finishAffinity()
+//        }
     }
 } 
