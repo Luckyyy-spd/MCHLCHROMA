@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+
+    <style name="Theme.PhotoboothApp" parent="Theme.AppCompat.Light.NoActionBar">
+        <item name="colorPrimary">#2a741f</item>
+        <item name="colorPrimaryDark">#225e19</item>
+        <item name="colorAccent">#2a741f</item>
+    </style>
+</resources>
