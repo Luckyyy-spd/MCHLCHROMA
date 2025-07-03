@@ -33,6 +33,7 @@ class PhotoBoothActivity : AppCompatActivity() {
     private var imageCapture: ImageCapture? = null
     private lateinit var cameraExecutor: ExecutorService
     private lateinit var countdownText: TextView
+    private var lensFacing = CameraSelector.LENS_FACING_FRONT
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -84,7 +85,12 @@ class PhotoBoothActivity : AppCompatActivity() {
                 it.setSurfaceProvider(previewView.surfaceProvider)
             }
             imageCapture = ImageCapture.Builder().build()
-            val cameraSelector = CameraSelector.DEFAULT_BACK_CAMERA
+            // Try to use front camera, fallback to back if not available
+            val cameraSelector = try {
+                CameraSelector.Builder().requireLensFacing(lensFacing).build()
+            } catch (e: Exception) {
+                CameraSelector.DEFAULT_BACK_CAMERA
+            }
             try {
                 cameraProvider.unbindAll()
                 cameraProvider.bindToLifecycle(

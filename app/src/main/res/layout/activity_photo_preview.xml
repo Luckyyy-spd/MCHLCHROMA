@@ -13,56 +13,50 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content" />
 
-    <!-- Captured photo, 700dp square, left side -->
+    <!-- Captured photo: fills left 60%, always square -->
     <ImageView
         android:id="@+id/capturedImageView"
-        android:layout_width="700dp"
-        android:layout_height="700dp"
+        android:layout_width="0dp"
+        android:layout_height="0dp"
         app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintEnd_toStartOf="@id/guidelinePhotoEnd"
         app:layout_constraintTop_toTopOf="parent"
         app:layout_constraintBottom_toBottomOf="parent"
-        app:layout_constraintEnd_toStartOf="@id/guidelinePhotoEnd"
-        android:layout_marginStart="48dp"
-        android:layout_marginTop="48dp"
-        android:layout_marginBottom="48dp"
+        app:layout_constraintDimensionRatio="1:1"
+        android:layout_margin="32dp"
         android:scaleType="fitCenter"
         android:contentDescription="Captured Photo" />
 
-    <!-- Retake button, right side, top -->
+    <!-- Retake button: top half of right 40% -->
     <Button
         android:id="@+id/retakeButton"
         android:layout_width="0dp"
         android:layout_height="0dp"
+        app:layout_constraintStart_toStartOf="@id/guidelinePhotoEnd"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintTop_toTopOf="parent"
+        app:layout_constraintBottom_toTopOf="@id/printButton"
         android:text="Retake"
         android:backgroundTint="#2a741f"
         android:textColor="#FFFFFF"
         android:textAllCaps="true"
         android:textSize="24sp"
-        app:layout_constraintStart_toStartOf="@id/guidelinePhotoEnd"
-        app:layout_constraintEnd_toEndOf="parent"
-        app:layout_constraintTop_toTopOf="@id/capturedImageView"
-        app:layout_constraintBottom_toTopOf="@id/printButton"
-        android:layout_marginStart="32dp"
-        android:layout_marginEnd="48dp"
-        android:layout_marginTop="48dp"
-        android:layout_marginBottom="24dp" />
+        android:layout_margin="24dp" />
 
-    <!-- Print button, right side, bottom -->
+    <!-- Print button: bottom half of right 40% -->
     <Button
         android:id="@+id/printButton"
         android:layout_width="0dp"
         android:layout_height="0dp"
+        app:layout_constraintStart_toStartOf="@id/guidelinePhotoEnd"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintTop_toBottomOf="@id/retakeButton"
+        app:layout_constraintBottom_toBottomOf="parent"
         android:text="Print"
         android:backgroundTint="#2a741f"
         android:textColor="#FFFFFF"
         android:textAllCaps="true"
         android:textSize="24sp"
-        app:layout_constraintStart_toStartOf="@id/guidelinePhotoEnd"
-        app:layout_constraintEnd_toEndOf="parent"
-        app:layout_constraintTop_toBottomOf="@id/retakeButton"
-        app:layout_constraintBottom_toBottomOf="@id/capturedImageView"
-        android:layout_marginStart="32dp"
-        android:layout_marginEnd="48dp"
-        android:layout_marginBottom="48dp" />
+        android:layout_margin="24dp" />
 
 </androidx.constraintlayout.widget.ConstraintLayout> 

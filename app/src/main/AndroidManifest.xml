@@ -23,7 +23,8 @@
        android:name=".HomeActivity"
        android:exported="true"
        android:label="Home"
-       android:theme="@style/Theme.PhotoboothApp">
+       android:theme="@style/Theme.PhotoboothApp"
+       android:screenOrientation="landscape">
        <intent-filter>
            <action android:name="android.intent.action.MAIN" />
            <category android:name="android.intent.category.LAUNCHER" />
@@ -33,12 +34,14 @@
        android:name=".PhotoBoothActivity"
        android:exported="true"
        android:label="Photo Booth"
-       android:theme="@style/Theme.PhotoboothApp" />
+       android:theme="@style/Theme.PhotoboothApp"
+       android:screenOrientation="landscape" />
    <activity
        android:name=".PhotoPreviewActivity"
        android:exported="true"
        android:label="Photo Preview"
-       android:theme="@style/Theme.PhotoboothApp" />
+       android:theme="@style/Theme.PhotoboothApp"
+       android:screenOrientation="landscape" />
     </application>
 
 </manifest>
