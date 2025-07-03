@@ -7,30 +7,35 @@
 
     <ImageView
         android:id="@+id/logoImageView"
-        android:layout_width="700dp"
-        android:layout_height="350dp"
-        android:layout_marginTop="100dp"
-        android:src="@drawable/ic_logo"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        app:layout_constraintWidth_percent="0.7"
         app:layout_constraintTop_toTopOf="parent"
         app:layout_constraintBottom_toTopOf="@+id/startButton"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintEnd_toEndOf="parent"
-        app:layout_constraintVertical_chainStyle="packed"
-        android:contentDescription="Logo" />
+        android:contentDescription="Logo"
+        android:src="@drawable/ic_logo"
+        android:adjustViewBounds="true"
+        android:maxHeight="200dp"
+        android:maxWidth="600dp"
+        android:layout_marginTop="48dp" />
 
     <Button
         android:id="@+id/startButton"
-        android:layout_width="200dp"
-        android:layout_height="60dp"
-        android:text="START"
-        android:textAllCaps="true"
-        android:textSize="28sp"
-        android:backgroundTint="#2a741f"
-        android:textColor="#FFFFFF"
+        android:layout_width="260dp"
+        android:layout_height="72dp"
         app:layout_constraintTop_toBottomOf="@id/logoImageView"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintBottom_toBottomOf="parent"
-        android:layout_marginTop="48dp" />
+        android:text="START"
+        android:textAllCaps="true"
+        android:textSize="32sp"
+        android:backgroundTint="#2a741f"
+        android:textColor="#FFFFFF"
+        android:layout_marginTop="48dp"
+        android:layout_marginBottom="48dp"
+        android:background="@drawable/rounded_button_green" />
 
 </androidx.constraintlayout.widget.ConstraintLayout> 
