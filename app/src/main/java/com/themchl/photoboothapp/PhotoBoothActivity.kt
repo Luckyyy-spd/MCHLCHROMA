@@ -34,6 +34,9 @@ class PhotoBoothActivity : AppCompatActivity() {
     private lateinit var cameraExecutor: ExecutorService
     private lateinit var countdownText: TextView
     private var lensFacing = CameraSelector.LENS_FACING_FRONT
+    private var batchRemaining: Int = 0
+    private var batchIntervalMs: Long = 5000L
+    private var batchPaths: ArrayList<String> = arrayListOf()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -54,10 +57,28 @@ class PhotoBoothActivity : AppCompatActivity() {
         countdownText = findViewById(R.id.countdownText)
 
         val takePhotoButton = findViewById<Button>(R.id.takePhotoButton)
+        
+        // Get photo mode from intent
+        val photoMode = intent.getIntExtra("photoMode", 1)
+        val layoutMode = intent.getStringExtra("layoutMode") ?: if (photoMode == 4) "2x2" else "single"
+        
         takePhotoButton.setOnClickListener {
-            startCountdownAndTakePhoto()
+            takePhotoButton.isEnabled = false
+            startCountdownAndTakePhoto(photoMode) {
+                takePhotoButton.isEnabled = true
+            }
         }
         cameraExecutor = Executors.newSingleThreadExecutor()
+
+        // Batch capture mode setup
+        batchRemaining = intent.getIntExtra("batchRemaining", 0)
+        batchIntervalMs = intent.getLongExtra("batchIntervalMs", 5000L)
+        val existing = intent.getStringArrayListExtra("existingPhotoPaths")
+        if (existing != null) batchPaths.addAll(existing)
+        if (batchRemaining > 0) {
+            // Start first timed capture immediately
+            startTimedBatchCapture()
+        }
     }
 
     private fun allPermissionsGranted() =
@@ -74,6 +95,7 @@ class PhotoBoothActivity : AppCompatActivity() {
         } else {
             Toast.makeText(this, "Camera permission required", Toast.LENGTH_SHORT).show()
             finish()
+
         }
     }
 
@@ -102,21 +124,41 @@ class PhotoBoothActivity : AppCompatActivity() {
         }, ContextCompat.getMainExecutor(this))
     }
 
-    private fun startCountdownAndTakePhoto() {
+    private fun startCountdownAndTakePhoto(numPhotos: Int, onFinish: (() -> Unit)? = null) {
         countdownText.visibility = View.VISIBLE
-        object : CountDownTimer(3000, 1000) {
+        var countdownValue = 5
+        object : CountDownTimer(5000, 1000) {
             override fun onTick(millisUntilFinished: Long) {
-                countdownText.text = ((millisUntilFinished / 1000) + 1).toString()
+                countdownText.text = countdownValue.toString()
+                countdownValue--
             }
             override fun onFinish() {
                 countdownText.visibility = View.GONE
-                takePhoto()
+                takePhoto(numPhotos, onFinish)
             }
         }.start()
     }
 
-    private fun takePhoto() {
-        val imageCapture = imageCapture ?: return
+    private fun startTimedBatchCapture() {
+        // Use interval countdown and capture without UI button presses
+        var countdownValue = 5
+        object : CountDownTimer(batchIntervalMs, 1000) {
+            override fun onTick(millisUntilFinished: Long) {
+                countdownText.visibility = View.VISIBLE
+                countdownText.text = countdownValue.toString()
+                countdownValue--
+            }
+            override fun onFinish() {
+                countdownText.visibility = View.GONE
+                takePhoto(4) {
+                    // handled in callback
+                }
+            }
+        }.start()
+    }
+
+    private fun takePhoto(numPhotos: Int, onFinish: (() -> Unit)? = null) {
+        val imageCapture = imageCapture ?: run { onFinish?.invoke(); return }
         val photoFile = File(
             externalCacheDir,
             SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US)
@@ -129,11 +171,48 @@ class PhotoBoothActivity : AppCompatActivity() {
             object : ImageCapture.OnImageSavedCallback {
                 override fun onError(exc: ImageCaptureException) {
                     Toast.makeText(applicationContext, "Photo capture failed", Toast.LENGTH_SHORT).show()
+                    onFinish?.invoke()
                 }
                 override fun onImageSaved(output: ImageCapture.OutputFileResults) {
-                    val intent = Intent(this@PhotoBoothActivity, PhotoPreviewActivity::class.java)
-                    intent.putExtra("photoPath", photoFile.absolutePath)
-                    startActivity(intent)
+                    val path = photoFile.absolutePath
+            if (batchRemaining > 0) {
+                        // Continue batch capture
+                        batchPaths.add(path)
+                        batchRemaining -= 1
+                        if (batchRemaining > 0) {
+                            // Schedule next timed capture
+                            startTimedBatchCapture()
+                        } else {
+                            // Done capturing: go to preview with all paths
+                            val intent = Intent(this@PhotoBoothActivity, PhotoPreviewActivity::class.java)
+                            intent.putStringArrayListExtra("photoPaths", batchPaths)
+                    intent.putExtra("numPhotos", 4)
+                    intent.putExtra("layoutMode", this@PhotoBoothActivity.intent.getStringExtra("layoutMode") ?: "2x2")
+                            startActivity(intent)
+                            finish() // Close this activity
+                        }
+            } else if (numPhotos == 4) {
+                        // Start batch capture for 4 photos
+                        batchPaths.clear()
+                        batchPaths.add(path)
+                        batchRemaining = 3
+                        startTimedBatchCapture()
+            } else if (numPhotos == 2) {
+                // Start batch capture for 2 photos (duo)
+                batchPaths.clear()
+                batchPaths.add(path)
+                batchRemaining = 1
+                startTimedBatchCapture()
+            } else {
+                // Single photo
+                        val intent = Intent(this@PhotoBoothActivity, PhotoPreviewActivity::class.java)
+                        intent.putExtra("photoPath", path)
+                        intent.putExtra("numPhotos", 1)
+                intent.putExtra("layoutMode", this@PhotoBoothActivity.intent.getStringExtra("layoutMode") ?: "single")
+                        startActivity(intent)
+                        finish() // Close this activity
+                    }
+                    onFinish?.invoke()
                 }
             }
         )

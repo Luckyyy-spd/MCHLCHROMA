@@ -2,6 +2,7 @@ package com.themchl.photoboothapp
 
 import android.content.Intent
 import android.os.Bundle
+import android.view.View
 import android.widget.Button
 import android.widget.ImageView
 import androidx.appcompat.app.AppCompatActivity
@@ -11,9 +12,9 @@ class HomeActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_home)
 
-        val startButton = findViewById<Button>(R.id.startButton)
-        startButton.setOnClickListener {
-            startActivity(Intent(this, PhotoBoothActivity::class.java))
+        val tapOverlay = findViewById<View>(R.id.tapOverlay)
+        tapOverlay.setOnClickListener {
+            startActivity(Intent(this, PhotoModeSelectionActivity::class.java))
         }
     }
 } 
