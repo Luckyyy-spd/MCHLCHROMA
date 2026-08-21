@@ -18,3 +18,14 @@ local.properties
 *-firebase-adminsdk-*.json
 *service-account*.json
 *firebase-admin*.json
+
+node_modules/
+**/node_modules/
+.kotlin/
+app/release/
+release/
+app/google-services.json
+*.apk
+*.aab
+Licenses/
+
