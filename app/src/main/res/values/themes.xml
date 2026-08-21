@@ -2,8 +2,10 @@
 <resources>
 
     <style name="Theme.PhotoboothApp" parent="Theme.AppCompat.Light.NoActionBar">
-        <item name="colorPrimary">#2a741f</item>
-        <item name="colorPrimaryDark">#225e19</item>
-        <item name="colorAccent">#2a741f</item>
+        <item name="colorPrimary">#000000</item>
+        <item name="colorPrimaryDark">#000000</item>
+        <item name="colorAccent">#000000</item>
+        <item name="android:windowBackground">#FFFFFF</item>
+        <item name="android:colorBackground">#FFFFFF</item>
     </style>
 </resources>

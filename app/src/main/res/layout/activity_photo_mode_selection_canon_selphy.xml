@@ -1,0 +1,226 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+    <!-- Identical root padding / 2×2 quadrant structure as receipt choose-layout. -->
+    <androidx.constraintlayout.widget.ConstraintLayout
+        android:id="@+id/rootLayout"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@drawable/bg_chooselayout"
+        android:paddingTop="126dp"
+        android:paddingBottom="126dp"
+        android:paddingStart="95dp"
+        android:paddingEnd="95dp">
+
+        <ImageView
+            android:id="@+id/headerImage"
+            android:layout_width="0dp"
+            android:layout_height="192dp"
+            android:adjustViewBounds="true"
+            android:scaleType="fitCenter"
+            android:visibility="gone"
+            app:layout_constraintEnd_toEndOf="parent"
+            app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintTop_toTopOf="parent" />
+
+        <!-- 7% top margin for 4R choose-layout content -->
+        <androidx.constraintlayout.widget.Guideline
+            android:id="@+id/guidelineCanonChooserTop"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            app:layout_constraintGuide_percent="0.07" />
+
+        <androidx.constraintlayout.widget.Guideline
+            android:id="@+id/guidelineCanonChooserBottom"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            app:layout_constraintGuide_percent="1.0" />
+
+        <!-- Midpoint of the remaining 93% band (0.07 → 1.0) -->
+        <androidx.constraintlayout.widget.Guideline
+            android:id="@+id/guidelineHorizontal"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            app:layout_constraintGuide_percent="0.535" />
+
+        <androidx.constraintlayout.widget.Guideline
+            android:id="@+id/guidelineVertical"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            app:layout_constraintGuide_percent="0.5" />
+
+        <!-- Invisible host kept so any code looking up canonSelphyGrid still resolves. -->
+        <LinearLayout
+            android:id="@+id/canonSelphyGrid"
+            android:layout_width="0dp"
+            android:layout_height="0dp"
+            android:orientation="vertical"
+            android:visibility="gone"
+            app:layout_constraintBottom_toBottomOf="parent"
+            app:layout_constraintEnd_toEndOf="parent"
+            app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintTop_toTopOf="parent" />
+
+        <!-- Top-left — same constraints as receipt topLeftQuadrant -->
+        <FrameLayout
+            android:id="@+id/canonSelphySlot0"
+            android:layout_width="0dp"
+            android:layout_height="0dp"
+            android:background="@android:color/transparent"
+            android:clickable="true"
+            android:focusable="true"
+            app:layout_constraintBottom_toTopOf="@id/guidelineHorizontal"
+            app:layout_constraintEnd_toStartOf="@id/guidelineVertical"
+            app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintTop_toTopOf="@id/guidelineCanonChooserTop">
+
+            <ImageView
+                android:id="@+id/canonSelphySlotImage0"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:adjustViewBounds="true"
+                android:alpha="1.0"
+                android:contentDescription="@string/canon_selphy_slot_content_desc"
+                android:scaleType="fitCenter" />
+
+            <TextView
+                android:id="@+id/canonSelphySlotLabel0"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_gravity="bottom"
+                android:visibility="gone" />
+        </FrameLayout>
+
+        <!-- Top-right — same as receipt topRightQuadrant -->
+        <FrameLayout
+            android:id="@+id/canonSelphySlot1"
+            android:layout_width="0dp"
+            android:layout_height="0dp"
+            android:background="@android:color/transparent"
+            android:clickable="true"
+            android:focusable="true"
+            app:layout_constraintBottom_toTopOf="@id/guidelineHorizontal"
+            app:layout_constraintEnd_toEndOf="parent"
+            app:layout_constraintStart_toStartOf="@id/guidelineVertical"
+            app:layout_constraintTop_toTopOf="@id/guidelineCanonChooserTop">
+
+            <ImageView
+                android:id="@+id/canonSelphySlotImage1"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:adjustViewBounds="true"
+                android:alpha="1.0"
+                android:contentDescription="@string/canon_selphy_slot_content_desc"
+                android:scaleType="fitCenter" />
+
+            <TextView
+                android:id="@+id/canonSelphySlotLabel1"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_gravity="bottom"
+                android:visibility="gone" />
+        </FrameLayout>
+
+        <!-- Bottom-left — same as receipt bottomLeftQuadrant -->
+        <FrameLayout
+            android:id="@+id/canonSelphySlot2"
+            android:layout_width="0dp"
+            android:layout_height="0dp"
+            android:background="@android:color/transparent"
+            android:clickable="true"
+            android:focusable="true"
+            app:layout_constraintBottom_toBottomOf="parent"
+            app:layout_constraintEnd_toStartOf="@id/guidelineVertical"
+            app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintTop_toTopOf="@id/guidelineHorizontal">
+
+            <ImageView
+                android:id="@+id/canonSelphySlotImage2"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:adjustViewBounds="true"
+                android:alpha="1.0"
+                android:contentDescription="@string/canon_selphy_slot_content_desc"
+                android:scaleType="fitCenter" />
+
+            <TextView
+                android:id="@+id/canonSelphySlotLabel2"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_gravity="bottom"
+                android:visibility="gone" />
+        </FrameLayout>
+
+        <!-- Bottom-right — same as receipt bottomRightQuadrant -->
+        <FrameLayout
+            android:id="@+id/canonSelphySlot3"
+            android:layout_width="0dp"
+            android:layout_height="0dp"
+            android:background="@android:color/transparent"
+            android:clickable="true"
+            android:focusable="true"
+            app:layout_constraintBottom_toBottomOf="parent"
+            app:layout_constraintEnd_toEndOf="parent"
+            app:layout_constraintStart_toStartOf="@id/guidelineVertical"
+            app:layout_constraintTop_toTopOf="@id/guidelineHorizontal">
+
+            <ImageView
+                android:id="@+id/canonSelphySlotImage3"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:adjustViewBounds="true"
+                android:alpha="1.0"
+                android:contentDescription="@string/canon_selphy_slot_content_desc"
+                android:scaleType="fitCenter" />
+
+            <TextView
+                android:id="@+id/canonSelphySlotLabel3"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_gravity="bottom"
+                android:visibility="gone" />
+        </FrameLayout>
+    </androidx.constraintlayout.widget.ConstraintLayout>
+
+    <ImageButton
+        android:id="@+id/backButton"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
+        android:layout_gravity="top|start"
+        android:layout_marginStart="8dp"
+        android:layout_marginTop="8dp"
+        android:alpha="0"
+        android:background="@drawable/bg_floating_icon_button"
+        android:contentDescription="Back"
+        android:elevation="100dp"
+        android:padding="8dp"
+        android:src="@android:drawable/ic_menu_revert"
+        android:tint="@color/white"
+        android:tintMode="src_in"
+        android:translationZ="100dp" />
+
+    <ImageButton
+        android:id="@+id/menuButton"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
+        android:layout_gravity="top|end"
+        android:layout_marginTop="8dp"
+        android:layout_marginEnd="8dp"
+        android:alpha="0"
+        android:background="@drawable/bg_floating_icon_button"
+        android:contentDescription="Menu"
+        android:elevation="100dp"
+        android:padding="8dp"
+        android:src="@android:drawable/ic_menu_more"
+        android:tint="@color/white"
+        android:tintMode="src_in"
+        android:translationZ="100dp" />
+
+</FrameLayout>

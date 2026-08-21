@@ -5,7 +5,41 @@
     android:id="@+id/rootConstraintLayout"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#FFFFFF">
+    android:background="@drawable/bg_takephoto">
+
+    <!-- Back button in uppermost left corner - above everything -->
+    <ImageButton
+        android:id="@+id/backButton"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
+        android:layout_marginTop="8dp"
+        android:layout_marginStart="8dp"
+        android:background="@android:color/transparent"
+        android:contentDescription="Back"
+        android:src="@android:drawable/ic_menu_revert"
+        android:padding="8dp"
+        android:elevation="100dp"
+        android:translationZ="100dp"
+        android:alpha="0"
+        app:layout_constraintTop_toTopOf="parent"
+        app:layout_constraintStart_toStartOf="parent" />
+
+    <!-- Menu button in uppermost right corner - above everything -->
+    <ImageButton
+        android:id="@+id/menuButton"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
+        android:layout_marginTop="8dp"
+        android:layout_marginEnd="8dp"
+        android:background="@android:color/transparent"
+        android:contentDescription="Menu"
+        android:src="@android:drawable/ic_menu_more"
+        android:padding="8dp"
+        android:elevation="100dp"
+        android:translationZ="100dp"
+        android:alpha="0"
+        app:layout_constraintTop_toTopOf="parent"
+        app:layout_constraintEnd_toEndOf="parent" />
 
     <!-- Horizontal guidelines for vertical sections -->
     <androidx.constraintlayout.widget.Guideline
@@ -36,7 +70,8 @@
         android:maxHeight="300dp"
         android:maxWidth="900dp"
         android:layout_marginTop="8dp"
-        android:layout_marginBottom="16dp" />
+        android:layout_marginBottom="16dp"
+        android:alpha="0.0" />
 
     <!-- Camera preview in the middle, 70% height, with margins -->
     <FrameLayout
@@ -49,7 +84,7 @@
         app:layout_constraintEnd_toEndOf="parent"
         android:layout_marginStart="40dp"
         android:layout_marginEnd="40dp"
-        android:layout_marginTop="0dp"
+        android:layout_marginTop="96dp"
         android:layout_marginBottom="0dp"
         app:layout_constraintDimensionRatio="8:11"
         android:background="@drawable/preview_border"
@@ -104,6 +139,7 @@
         android:textSize="24sp"
         android:textColor="#FFFFFF"
         android:background="@drawable/rounded_button_green"
-        android:layout_marginBottom="24dp" />
+        android:layout_marginBottom="24dp"
+        android:alpha="0.0" />
 
 </androidx.constraintlayout.widget.ConstraintLayout> 

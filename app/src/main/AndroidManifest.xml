@@ -3,15 +3,19 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.CAMERA" />
-    <!-- Bluetooth permissions (Android 12+) -->
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    
+    <!-- Bluetooth permissions for thermal printer -->
     <uses-permission android:name="android.permission.BLUETOOTH" />
     <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
     <uses-permission android:name="android.permission.BLUETOOTH_SCAN" />
-    <uses-feature android:name="android.hardware.bluetooth" android:required="false" />
     
     <!-- License validation permissions -->
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
+
+    <!-- Internet permission for Cloudinary upload -->
+    <uses-permission android:name="android.permission.INTERNET" />
 
     <application
         android:allowBackup="true"
@@ -32,7 +36,7 @@
    <activity
        android:name=".LicenseValidationActivity"
        android:exported="true"
-       android:label="License Validation"
+       android:label="@string/app_name"
        android:theme="@style/Theme.PhotoboothApp"
        android:screenOrientation="portrait">
        <intent-filter>
@@ -48,6 +52,12 @@
        android:theme="@style/Theme.PhotoboothApp"
        android:screenOrientation="portrait" />
    <activity
+       android:name=".DefaultBackgroundEditorActivity"
+       android:exported="false"
+       android:label="Default Backgrounds"
+       android:theme="@style/Theme.PhotoboothApp"
+       android:screenOrientation="portrait" />
+   <activity
        android:name=".PhotoBoothActivity"
        android:exported="true"
        android:label="Photo Booth"
@@ -60,17 +70,59 @@
        android:theme="@style/Theme.PhotoboothApp"
        android:screenOrientation="portrait" />
    <activity
+       android:name=".SelphyTemplatePreviewActivity"
+       android:exported="false"
+       android:label="@string/selphy_template_activity_title"
+       android:theme="@style/Theme.PhotoboothApp"
+       android:screenOrientation="portrait" />
+   <activity
+       android:name=".SelphyFilterPreviewActivity"
+       android:exported="false"
+       android:label="@string/selphy_filter_activity_title"
+       android:theme="@style/Theme.PhotoboothApp"
+       android:screenOrientation="portrait" />
+   <activity
        android:name=".PhotoModeSelectionActivity"
        android:exported="true"
        android:label="Choose Layout"
        android:theme="@style/Theme.PhotoboothApp"
        android:screenOrientation="portrait" />
    <activity
-       android:name=".PrintProgressActivity"
-       android:exported="true"
-       android:label="Printing"
+       android:name=".SelphyTemplateEditorActivity"
+       android:exported="false"
+       android:label="@string/selphy_editor_title"
        android:theme="@style/Theme.PhotoboothApp"
        android:screenOrientation="portrait" />
+   <activity
+       android:name=".PaymentActivity"
+       android:exported="false"
+       android:label="Payment"
+       android:theme="@style/Theme.PhotoboothApp"
+       android:screenOrientation="portrait" />
+  <activity
+      android:name=".ThankYouActivity"
+      android:exported="false"
+      android:label="Thank You"
+      android:theme="@style/Theme.PhotoboothApp"
+      android:screenOrientation="portrait" />
+  <activity
+      android:name=".VoucherActivity"
+      android:exported="false"
+      android:label="Vouchers"
+      android:theme="@style/Theme.PhotoboothApp"
+      android:screenOrientation="portrait" />
+  <activity
+      android:name=".VoucherEntryActivity"
+      android:exported="false"
+      android:label="Enter Voucher"
+      android:theme="@style/Theme.PhotoboothApp"
+      android:screenOrientation="portrait" />
+  <activity
+      android:name=".AnalyticsActivity"
+      android:exported="false"
+      android:label="Analytics"
+      android:theme="@style/Theme.PhotoboothApp"
+      android:screenOrientation="portrait" />
     </application>
 
 </manifest>

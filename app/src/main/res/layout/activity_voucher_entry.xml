@@ -1,0 +1,163 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@android:color/black">
+
+    <ImageView
+        android:id="@+id/voucherEntryBackgroundImage"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:scaleType="centerCrop"
+        android:src="@drawable/bg_voucher"
+        android:contentDescription="Voucher entry background" />
+
+    <ScrollView
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:fillViewport="true">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:gravity="center_horizontal"
+            android:paddingStart="24dp"
+            android:paddingEnd="24dp"
+            android:paddingBottom="24dp"
+            android:paddingTop="126dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:background="@android:color/transparent"
+                android:padding="20dp">
+
+                <TextView
+                    android:id="@+id/titleText"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="Enter Voucher Code"
+                    android:textSize="28sp"
+                    android:textStyle="bold"
+                    android:textColor="#000000"
+                    android:gravity="center"
+                    android:layout_marginBottom="8dp"
+                    android:alpha="0" />
+
+                <TextView
+                    android:id="@+id/subtitleText"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="Enter your 6-digit voucher to continue"
+                    android:textSize="16sp"
+                    android:textColor="#666666"
+                    android:gravity="center"
+                    android:layout_marginBottom="24dp"
+                    android:alpha="0" />
+
+                <TextView
+                    android:id="@+id/codeInput"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:minHeight="72dp"
+                    android:gravity="center"
+                    android:textSize="36sp"
+                    android:textStyle="bold"
+                    android:textColor="#FFFFFF"
+                    android:letterSpacing="0.25"
+                    android:hint="------"
+                    android:textColorHint="#DDDDDD"
+                    android:background="@drawable/voucher_code_field_bg"
+                    android:padding="16dp"
+                    android:layout_marginBottom="12dp" />
+
+                <TextView
+                    android:id="@+id/errorText"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text=""
+                    android:textSize="14sp"
+                    android:textColor="#D32F2F"
+                    android:gravity="center"
+                    android:minHeight="24dp"
+                    android:layout_marginBottom="16dp"
+                    android:alpha="0" />
+
+                <GridLayout
+                    android:id="@+id/keypad"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:columnCount="3"
+                    android:rowCount="4"
+                    android:alignmentMode="alignBounds"
+                    android:useDefaultMargins="true"
+                    android:layout_marginBottom="16dp"
+                    android:alpha="1">
+
+                    <Button android:id="@+id/key1" android:layout_width="0dp" android:layout_height="72dp" android:layout_columnWeight="1" android:text="1" android:textSize="28sp" android:textColor="#FFFFFF" android:background="@drawable/rounded_button_green" />
+                    <Button android:id="@+id/key2" android:layout_width="0dp" android:layout_height="72dp" android:layout_columnWeight="1" android:text="2" android:textSize="28sp" android:textColor="#FFFFFF" android:background="@drawable/rounded_button_green" />
+                    <Button android:id="@+id/key3" android:layout_width="0dp" android:layout_height="72dp" android:layout_columnWeight="1" android:text="3" android:textSize="28sp" android:textColor="#FFFFFF" android:background="@drawable/rounded_button_green" />
+
+                    <Button android:id="@+id/key4" android:layout_width="0dp" android:layout_height="72dp" android:layout_columnWeight="1" android:text="4" android:textSize="28sp" android:textColor="#FFFFFF" android:background="@drawable/rounded_button_green" />
+                    <Button android:id="@+id/key5" android:layout_width="0dp" android:layout_height="72dp" android:layout_columnWeight="1" android:text="5" android:textSize="28sp" android:textColor="#FFFFFF" android:background="@drawable/rounded_button_green" />
+                    <Button android:id="@+id/key6" android:layout_width="0dp" android:layout_height="72dp" android:layout_columnWeight="1" android:text="6" android:textSize="28sp" android:textColor="#FFFFFF" android:background="@drawable/rounded_button_green" />
+
+                    <Button android:id="@+id/key7" android:layout_width="0dp" android:layout_height="72dp" android:layout_columnWeight="1" android:text="7" android:textSize="28sp" android:textColor="#FFFFFF" android:background="@drawable/rounded_button_green" />
+                    <Button android:id="@+id/key8" android:layout_width="0dp" android:layout_height="72dp" android:layout_columnWeight="1" android:text="8" android:textSize="28sp" android:textColor="#FFFFFF" android:background="@drawable/rounded_button_green" />
+                    <Button android:id="@+id/key9" android:layout_width="0dp" android:layout_height="72dp" android:layout_columnWeight="1" android:text="9" android:textSize="28sp" android:textColor="#FFFFFF" android:background="@drawable/rounded_button_green" />
+
+                    <Button android:id="@+id/keyClear" android:layout_width="0dp" android:layout_height="72dp" android:layout_columnWeight="1" android:text="C" android:textSize="24sp" android:textColor="#FFFFFF" android:background="@drawable/rounded_button_green" />
+                    <Button android:id="@+id/key0" android:layout_width="0dp" android:layout_height="72dp" android:layout_columnWeight="1" android:text="0" android:textSize="28sp" android:textColor="#FFFFFF" android:background="@drawable/rounded_button_green" />
+                    <Button android:id="@+id/keyBackspace" android:layout_width="0dp" android:layout_height="72dp" android:layout_columnWeight="1" android:text="⌫" android:textSize="24sp" android:textColor="#FFFFFF" android:background="@drawable/rounded_button_green" />
+                </GridLayout>
+
+                <Button
+                    android:id="@+id/submitButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="Continue"
+                    android:textSize="20sp"
+                    android:textStyle="bold"
+                    android:textColor="#FFFFFF"
+                    android:padding="16dp"
+                    android:background="@drawable/rounded_button_green"
+                    android:alpha="1" />
+            </LinearLayout>
+        </LinearLayout>
+    </ScrollView>
+
+    <!-- Back button upper left (invisible, like other screens) -->
+    <ImageButton
+        android:id="@+id/backButton"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
+        android:layout_marginTop="8dp"
+        android:layout_marginStart="8dp"
+        android:layout_gravity="top|start"
+        android:background="@android:color/transparent"
+        android:contentDescription="Back"
+        android:src="@android:drawable/ic_menu_revert"
+        android:padding="8dp"
+        android:elevation="100dp"
+        android:translationZ="100dp"
+        android:alpha="0" />
+
+    <!-- Menu button upper right (invisible, like other screens) -->
+    <ImageButton
+        android:id="@+id/menuButton"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
+        android:layout_marginTop="8dp"
+        android:layout_marginEnd="8dp"
+        android:layout_gravity="top|end"
+        android:background="@android:color/transparent"
+        android:contentDescription="Menu"
+        android:src="@android:drawable/ic_menu_more"
+        android:padding="8dp"
+        android:elevation="100dp"
+        android:translationZ="100dp"
+        android:alpha="0" />
+
+</FrameLayout>

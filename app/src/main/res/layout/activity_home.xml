@@ -9,8 +9,15 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:src="@drawable/splash_home"
-        android:scaleType="fitCenter"
+        android:scaleType="centerCrop"
         android:contentDescription="Splash Home" />
+
+    <VideoView
+        android:id="@+id/splashVideo"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:visibility="gone"
+        android:contentDescription="Splash Video" />
 
     <!-- Transparent overlay for tap-to-start -->
     <View
@@ -18,5 +25,21 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:background="@android:color/transparent" />
+
+    <!-- Menu button in uppermost right corner - above everything -->
+    <ImageButton
+        android:id="@+id/menuButton"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
+        android:layout_marginTop="8dp"
+        android:layout_marginEnd="8dp"
+        android:layout_gravity="top|end"
+        android:background="@android:color/transparent"
+        android:contentDescription="Menu"
+        android:src="@android:drawable/ic_menu_more"
+        android:padding="8dp"
+        android:elevation="100dp"
+        android:translationZ="100dp"
+        android:alpha="0" />
 
 </FrameLayout> 

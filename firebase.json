@@ -1,0 +1,8 @@
+{
+  "functions": {
+    "source": "firebase-functions"
+  },
+  "storage": {
+    "rules": "storage.rules"
+  }
+}

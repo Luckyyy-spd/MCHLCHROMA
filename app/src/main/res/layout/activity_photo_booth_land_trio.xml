@@ -1,0 +1,246 @@
+<?xml version="1.0" encoding="utf-8"?>
+<androidx.constraintlayout.widget.ConstraintLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:id="@+id/rootConstraintLayout"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/bg_takephoto">
+
+    <!-- Back button in uppermost left corner - above everything -->
+    <ImageButton
+        android:id="@+id/backButton"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
+        android:layout_marginTop="8dp"
+        android:layout_marginStart="8dp"
+        android:background="@android:color/transparent"
+        android:contentDescription="Back"
+        android:src="@android:drawable/ic_menu_revert"
+        android:padding="8dp"
+        android:elevation="100dp"
+        android:translationZ="100dp"
+        android:alpha="0"
+        app:layout_constraintTop_toTopOf="parent"
+        app:layout_constraintStart_toStartOf="parent" />
+
+    <!-- Menu button in uppermost right corner - above everything -->
+    <ImageButton
+        android:id="@+id/menuButton"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
+        android:layout_marginTop="8dp"
+        android:layout_marginEnd="8dp"
+        android:background="@android:color/transparent"
+        android:contentDescription="Menu"
+        android:src="@android:drawable/ic_menu_more"
+        android:padding="8dp"
+        android:elevation="100dp"
+        android:translationZ="100dp"
+        android:alpha="0"
+        app:layout_constraintTop_toTopOf="parent"
+        app:layout_constraintEnd_toEndOf="parent" />
+
+    <!-- Background change button (upper right) -->
+    <ImageButton
+        android:id="@+id/changeBackgroundButton"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
+        android:layout_marginTop="16dp"
+        android:layout_marginEnd="37dp"
+        android:layout_marginBottom="16dp"
+        android:layout_marginStart="16dp"
+        android:background="@android:color/transparent"
+        android:src="@android:drawable/ic_menu_more"
+        android:contentDescription="Change Background"
+        android:padding="8dp"
+        android:elevation="10dp"
+        android:clickable="true"
+        android:focusable="true"
+        android:alpha="0"
+        app:layout_constraintTop_toTopOf="parent"
+        app:layout_constraintEnd_toEndOf="parent" />
+
+    <!-- Full screen: 3 vertical photo boxes -->
+    <androidx.constraintlayout.widget.ConstraintLayout
+        android:id="@+id/gridContainer"
+        android:layout_width="0dp"
+        android:layout_height="0dp"
+        android:layout_marginStart="16dp"
+        android:layout_marginEnd="16dp"
+        android:layout_marginTop="120dp"
+        app:layout_constraintTop_toTopOf="parent"
+        app:layout_constraintBottom_toTopOf="@id/takePhotoButton"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintWidth_percent="0.6"
+        app:layout_constraintHeight_percent="0.72"
+        app:layout_constraintVertical_chainStyle="packed">
+
+        <!-- Vertical guidelines for centering boxes (larger width - 10% margins = 80% width) -->
+        <androidx.constraintlayout.widget.Guideline
+            android:id="@+id/guidelineLeftMargin"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            app:layout_constraintGuide_percent="0.1" />
+
+        <androidx.constraintlayout.widget.Guideline
+            android:id="@+id/guidelineRightMargin"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            app:layout_constraintGuide_percent="0.9" />
+
+        <!-- Top Box (Photo 1) - Larger with reduced spacing -->
+        <FrameLayout
+            android:id="@+id/photoBox1"
+            android:layout_width="0dp"
+            android:layout_height="0dp"
+            android:layout_marginBottom="8dp"
+            android:background="@drawable/preview_border"
+            app:layout_constraintTop_toTopOf="parent"
+            app:layout_constraintBottom_toTopOf="@id/photoBox2"
+            app:layout_constraintStart_toStartOf="@id/guidelineLeftMargin"
+            app:layout_constraintEnd_toStartOf="@id/guidelineRightMargin"
+            app:layout_constraintVertical_chainStyle="spread"
+            app:layout_constraintVertical_weight="1">
+
+            <androidx.camera.view.PreviewView
+                android:id="@+id/previewView1"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:background="#000000"
+                android:visibility="visible" />
+
+            <ImageView
+                android:id="@+id/capturedImage1"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:scaleType="centerCrop"
+                android:visibility="gone" />
+
+            <TextView
+                android:id="@+id/countdownText1"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:gravity="center"
+                android:textSize="150sp"
+                android:textColor="#FFFFFF"
+                android:textStyle="bold"
+                android:shadowColor="#80000000"
+                android:shadowDx="0"
+                android:shadowDy="8"
+                android:shadowRadius="50"
+                android:background="@android:color/transparent"
+                android:visibility="gone" />
+        </FrameLayout>
+
+        <!-- Middle Box (Photo 2) - Larger with reduced spacing -->
+        <FrameLayout
+            android:id="@+id/photoBox2"
+            android:layout_width="0dp"
+            android:layout_height="0dp"
+            android:layout_marginTop="8dp"
+            android:layout_marginBottom="8dp"
+            android:background="@drawable/preview_border"
+            app:layout_constraintTop_toBottomOf="@id/photoBox1"
+            app:layout_constraintBottom_toTopOf="@id/photoBox3"
+            app:layout_constraintStart_toStartOf="@id/guidelineLeftMargin"
+            app:layout_constraintEnd_toStartOf="@id/guidelineRightMargin"
+            app:layout_constraintVertical_weight="1">
+
+            <androidx.camera.view.PreviewView
+                android:id="@+id/previewView2"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:background="#000000"
+                android:visibility="gone" />
+
+            <ImageView
+                android:id="@+id/capturedImage2"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:scaleType="centerCrop"
+                android:visibility="gone" />
+
+            <TextView
+                android:id="@+id/countdownText2"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:gravity="center"
+                android:textSize="150sp"
+                android:textColor="#FFFFFF"
+                android:textStyle="bold"
+                android:shadowColor="#80000000"
+                android:shadowDx="0"
+                android:shadowDy="8"
+                android:shadowRadius="50"
+                android:background="@android:color/transparent"
+                android:visibility="gone" />
+        </FrameLayout>
+
+        <!-- Bottom Box (Photo 3) - Larger with reduced spacing -->
+        <FrameLayout
+            android:id="@+id/photoBox3"
+            android:layout_width="0dp"
+            android:layout_height="0dp"
+            android:layout_marginTop="8dp"
+            android:background="@drawable/preview_border"
+            app:layout_constraintTop_toBottomOf="@id/photoBox2"
+            app:layout_constraintBottom_toBottomOf="parent"
+            app:layout_constraintStart_toStartOf="@id/guidelineLeftMargin"
+            app:layout_constraintEnd_toStartOf="@id/guidelineRightMargin"
+            app:layout_constraintVertical_weight="1">
+
+            <androidx.camera.view.PreviewView
+                android:id="@+id/previewView3"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:background="#000000"
+                android:visibility="gone" />
+
+            <ImageView
+                android:id="@+id/capturedImage3"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:scaleType="centerCrop"
+                android:visibility="gone" />
+
+            <TextView
+                android:id="@+id/countdownText3"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:gravity="center"
+                android:textSize="150sp"
+                android:textColor="#FFFFFF"
+                android:textStyle="bold"
+                android:shadowColor="#80000000"
+                android:shadowDx="0"
+                android:shadowDy="8"
+                android:shadowRadius="50"
+                android:background="@android:color/transparent"
+                android:visibility="gone" />
+        </FrameLayout>
+
+    </androidx.constraintlayout.widget.ConstraintLayout>
+
+    <!-- Bottom: Full clickable button to take photo -->
+    <Button
+        android:id="@+id/takePhotoButton"
+        android:layout_width="0dp"
+        android:layout_height="0dp"
+        android:layout_margin="0dp"
+        app:layout_constraintTop_toBottomOf="@id/gridContainer"
+        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintEnd_toEndOf="parent"
+        android:text="TAP HERE TO TAKE A PHOTO"
+        android:textAllCaps="true"
+        android:textSize="32sp"
+        android:textColor="@android:color/transparent"
+        android:background="@android:color/transparent"
+        android:gravity="center" />
+
+</androidx.constraintlayout.widget.ConstraintLayout>
+

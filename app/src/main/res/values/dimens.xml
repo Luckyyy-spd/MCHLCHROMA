@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Back / menu chrome on choose-layout, capture, preview, home, etc. -->
+    <dimen name="chrome_nav_button_size">72dp</dimen>
+    <dimen name="chrome_nav_button_padding">12dp</dimen>
+</resources>

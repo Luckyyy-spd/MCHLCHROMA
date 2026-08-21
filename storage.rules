@@ -1,0 +1,21 @@
+rules_version = '2';
+
+service firebase.storage {
+  match /b/{bucket}/o {
+    // Allow public read access to photobooth images
+    // Allow unauthenticated writes to photobooth folder (for photobooth app)
+    match /photobooth/{allPaths=**} {
+      allow read: if true;
+      allow write: if true;
+    }
+    
+    // Deny all other access
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}
+
+
+
+

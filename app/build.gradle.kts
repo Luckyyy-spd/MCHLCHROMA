@@ -2,25 +2,34 @@ plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
+    id("com.google.gms.google-services")
 }
 
 android {
-    namespace = "com.themchl.photoboothapp"
+    namespace = "com.photobooth.app"
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "com.themchl.photoboothapp"
+        applicationId = "com.photobooth.app"
         minSdk = 24
         targetSdk = 36
         versionCode = 1
         versionName = "1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+        // Inject API keys from gradle.properties (keeps secrets out of source code)
+        buildConfigField("String", "HITPAY_API_KEY", "\"${project.findProperty("HITPAY_API_KEY") ?: ""}\"")
+        buildConfigField("String", "IMAGEKIT_PRIVATE_KEY", "\"${project.findProperty("IMAGEKIT_PRIVATE_KEY") ?: ""}\"")
+        buildConfigField("String", "IMAGEKIT_PUBLIC_KEY", "\"${project.findProperty("IMAGEKIT_PUBLIC_KEY") ?: ""}\"")
+        buildConfigField("String", "IMGBB_API_KEY", "\"${project.findProperty("IMGBB_API_KEY") ?: ""}\"")
+        buildConfigField("String", "LICENSE_SECRET_KEY", "\"${project.findProperty("LICENSE_SECRET_KEY") ?: ""}\"")
+        buildConfigField("String", "FIREBASE_CUSTOM_DOMAIN", "\"${project.findProperty("FIREBASE_CUSTOM_DOMAIN") ?: ""}\"")
     }
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -36,6 +45,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 }
 
@@ -65,5 +75,19 @@ dependencies {
     implementation("androidx.camera:camera-extensions:1.3.3")
     implementation("androidx.constraintlayout:constraintlayout:2.1.4")
     implementation("androidx.exifinterface:exifinterface:1.3.7")
+    implementation("androidx.cardview:cardview:1.0.0")
     implementation("com.github.DantSu:ESCPOS-ThermalPrinter-Android:3.3.0")
+    implementation("com.google.zxing:core:3.5.2")
+    implementation("com.journeyapps:zxing-android-embedded:4.3.0")
+    
+    // Firebase
+    implementation(platform("com.google.firebase:firebase-bom:32.7.0"))
+    implementation("com.google.firebase:firebase-storage-ktx")
+    implementation("com.google.firebase:firebase-functions-ktx")
+    
+    // PayMongo - HTTP client for API calls
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    implementation("com.squareup.okhttp3:logging-interceptor:4.12.0")
+    implementation("com.google.code.gson:gson:2.10.1")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3")
 }
