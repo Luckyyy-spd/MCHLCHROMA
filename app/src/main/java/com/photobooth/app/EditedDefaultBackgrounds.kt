@@ -16,6 +16,7 @@ object EditedDefaultBackgrounds {
     const val PREFS_NAME = "EditedDefaultBackgroundPrefs"
 
     const val HOME = "home"
+    const val MODE_CHOOSER = "mode_chooser"
     const val CHOOSE_LAYOUT = "chooselayout"
     /** Separate choose-layout default for Canon Selphy 4R mode. */
     const val CHOOSE_LAYOUT_4R = "chooselayout_4r"
@@ -34,9 +35,11 @@ object EditedDefaultBackgrounds {
     const val TEMPLATE = "template"
     const val THANK_YOU = "thankyou"
     const val VOUCHER = "voucher"
+    const val PAYMENT = "payment"
+    const val PAYMENT_REF = "payment_ref"
 
     /** Shared across both print modes. */
-    val OVERALL_PAGE_IDS: List<String> = listOf(HOME, VOUCHER, THANK_YOU)
+    val OVERALL_PAGE_IDS: List<String> = listOf(HOME, MODE_CHOOSER, VOUCHER, THANK_YOU, PAYMENT, PAYMENT_REF)
 
     /** Receipt / thermal flow backgrounds. */
     val RECEIPT_PAGE_IDS: List<String> = listOf(

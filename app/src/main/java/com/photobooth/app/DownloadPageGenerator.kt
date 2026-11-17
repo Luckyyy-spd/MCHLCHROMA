@@ -2,7 +2,7 @@ package com.photobooth.app
 
 /**
  * Generates the HTML download page that users see after scanning the QR code.
- * 
+ *
  * Extracted from PhotoPreviewActivity to follow single-responsibility principle.
  * This is a pure function with no Android dependencies — easy to test independently.
  */
@@ -23,16 +23,23 @@ object DownloadPageGenerator {
         bwUrl: String,
         logoUrl: String? = null,
         createdTimestampSeconds: Long = System.currentTimeMillis() / 1000,
-        expiryDays: Long = 30L
+        expiryDays: Long = 30L,
+        gifUrl: String? = null,
+        loopUrl: String? = null,
     ): String {
         val expirySeconds = expiryDays * 24 * 60 * 60
+        val hasMotion = !gifUrl.isNullOrBlank() || !loopUrl.isNullOrBlank()
         return """
 <!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Download Your Photos</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="theme-color" content="#0e0d0c">
+    <title>Your Photos</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500&family=Outfit:wght@400;500;600&display=swap" rel="stylesheet">
     <script>
         (function() {
             var created = $createdTimestampSeconds;
@@ -58,8 +65,8 @@ object DownloadPageGenerator {
                     var text = days > 0 ? days + ' day' + (days === 1 ? '' : 's')
                         : (hours > 0 ? hours + ' hour' + (hours === 1 ? '' : 's') + ', ' + mins + ' min'
                         : mins + ' min');
-                    countdownEl.textContent = 'Link expires in ' + text;
-                    countdownEl.style.display = 'block';
+                    countdownEl.textContent = 'Available for ' + text;
+                    countdownEl.style.display = 'inline-flex';
                 }
             }
             document.addEventListener('DOMContentLoaded', function() {
@@ -69,212 +76,237 @@ object DownloadPageGenerator {
         })();
     </script>
     <style>
-        * {
-            margin: 0;
-            padding: 0;
-            box-sizing: border-box;
+        :root {
+            --ink: #161412;
+            --paper: #f4efe6;
+            --paper-2: #ebe4d8;
+            --studio: #0e0d0c;
+            --mute: #7a7368;
+            --line: rgba(22, 20, 18, 0.12);
+            --gold: #b08a5c;
         }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        html, body { min-height: 100%; }
         body {
-            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
-            background: linear-gradient(135deg, #f5f7fa 0%, #c3cfe2 100%);
-            min-height: 100vh;
-            padding: 20px;
-            display: flex;
-            flex-direction: column;
-            justify-content: center;
-            align-items: center;
-            color: #333;
+            font-family: Outfit, -apple-system, BlinkMacSystemFont, sans-serif;
+            background: var(--studio);
+            color: var(--ink);
+            padding: 28px 16px 40px;
         }
-        .container {
-            background: white;
-            border-radius: 16px;
-            padding: 48px 40px;
-            max-width: 640px;
-            width: 100%;
-            box-shadow: 0 10px 40px rgba(0,0,0,0.1);
+        body::before {
+            content: "";
+            position: fixed;
+            inset: 0;
+            pointer-events: none;
+            background:
+                radial-gradient(1200px 500px at 50% -10%, rgba(176, 138, 92, 0.16), transparent 55%),
+                repeating-linear-gradient(90deg, rgba(255,255,255,0.015) 0 1px, transparent 1px 72px);
+        }
+        .frame {
+            position: relative;
+            width: min(440px, 100%);
+            margin: 0 auto;
+        }
+        .sheet {
+            background: var(--paper);
+            border-radius: 4px;
+            padding: 36px 22px 28px;
+            box-shadow: 0 24px 60px rgba(0,0,0,0.45);
+        }
+        .kicker {
+            display: block;
+            text-align: center;
+            letter-spacing: 0.38em;
+            font-size: 10px;
+            font-weight: 600;
+            color: var(--gold);
+            text-transform: uppercase;
+            margin-bottom: 10px;
         }
         .header-logo {
             text-align: center;
-            margin-bottom: 32px;
+            margin-bottom: 18px;
         }
         .header-logo img {
-            max-width: 200px;
+            max-width: 148px;
             height: auto;
             display: block;
             margin: 0 auto;
+            filter: grayscale(1) contrast(1.05);
         }
         h1 {
-            color: #2c3e50;
+            font-family: "Cormorant Garamond", Georgia, serif;
+            font-size: 40px;
+            font-weight: 500;
             text-align: center;
-            margin-bottom: 8px;
-            font-size: 32px;
-            font-weight: 700;
-            letter-spacing: -0.5px;
+            letter-spacing: -0.03em;
+            line-height: 0.95;
+            margin-bottom: 10px;
         }
         .subtitle {
             text-align: center;
-            color: #7f8c8d;
-            margin-bottom: 40px;
-            font-size: 16px;
+            color: var(--mute);
+            font-size: 14px;
+            margin-bottom: 18px;
         }
-        .download-item {
-            margin-bottom: 24px;
-            padding: 24px;
-            background: #f8f9fa;
-            border-radius: 12px;
-            border: 1px solid #e9ecef;
-            transition: transform 0.2s, box-shadow 0.2s;
+        .countdown-wrap {
             text-align: center;
+            margin-bottom: 28px;
         }
-        .download-item:hover {
-            transform: translateY(-2px);
-            box-shadow: 0 4px 12px rgba(0,0,0,0.1);
+        .countdown {
+            display: none;
+            margin: 0 auto;
+            padding: 6px 12px;
+            border: 1px solid var(--line);
+            color: var(--mute);
+            font-size: 11px;
+            letter-spacing: 0.12em;
+            text-transform: uppercase;
+            font-weight: 500;
         }
-        .download-item h2 {
-            margin: 0 0 16px 0;
-            color: #2c3e50;
-            font-size: 18px;
+        .hero {
+            margin-bottom: 18px;
+        }
+        .hero .preview-image {
+            width: 100%;
+            max-height: none;
+        }
+        .grid {
+            display: grid;
+            grid-template-columns: ${if (hasMotion) "1fr 1fr" else "1fr"};
+            gap: 14px;
+            margin-bottom: 14px;
+        }
+        .card {
+            background: var(--paper-2);
+            padding: 12px 12px 16px;
+        }
+        .card.span {
+            grid-column: 1 / -1;
+        }
+        .label {
+            font-size: 11px;
+            letter-spacing: 0.16em;
+            text-transform: uppercase;
             font-weight: 600;
+            color: var(--ink);
+            margin-bottom: 10px;
+            text-align: center;
         }
         .preview-image {
             width: 100%;
-            max-width: 500px;
             height: auto;
-            border-radius: 8px;
-            margin-bottom: 16px;
-            box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+            max-height: 420px;
+            object-fit: contain;
             display: block;
-            cursor: pointer;
-            transition: transform 0.2s, box-shadow 0.2s;
-        }
-        .preview-image:hover {
-            transform: scale(1.02);
-            box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+            background: #ddd6c8;
+            margin: 0 auto 12px;
         }
         .download-btn {
-            display: inline-block;
-            padding: 14px 28px;
-            background: #3498db;
-            color: white;
+            display: block;
+            width: 100%;
+            text-align: center;
+            padding: 11px 12px;
+            background: var(--ink);
+            color: var(--paper);
             text-decoration: none;
-            border-radius: 8px;
+            font-size: 12px;
             font-weight: 600;
-            font-size: 15px;
-            transition: background 0.3s, transform 0.2s;
-            border: none;
-            cursor: pointer;
+            letter-spacing: 0.14em;
+            text-transform: uppercase;
         }
-        .download-btn:hover {
-            background: #2980b9;
-            transform: translateY(-1px);
-        }
-        .download-btn:active {
-            transform: translateY(0);
-        }
-        .bw-item {
-            border-left: 3px solid #34495e;
-        }
-        .bw-item .download-btn {
-            background: #34495e;
-        }
-        .bw-item .download-btn:hover {
-            background: #2c3e50;
-        }
-        .video-item {
-            border-left: 3px solid #9b59b6;
-        }
-        .video-item .download-btn {
-            background: #9b59b6;
-        }
-        .video-item .download-btn:hover {
-            background: #8e44ad;
-        }
+        .download-btn:hover { background: #2a2622; }
         .footer {
-            margin-top: 48px;
-            padding-top: 24px;
-            border-top: 1px solid #e9ecef;
+            margin-top: 28px;
+            padding-top: 16px;
+            border-top: 1px solid var(--line);
             text-align: center;
         }
         .copyright {
-            color: #95a5a6;
-            font-size: 13px;
-            margin-bottom: 8px;
+            color: var(--mute);
+            font-size: 12px;
         }
         .copyright a {
-            color: #3498db;
+            color: var(--ink);
             text-decoration: none;
-            transition: color 0.2s;
-        }
-        .copyright a:hover {
-            color: #2980b9;
-            text-decoration: underline;
+            border-bottom: 1px solid var(--gold);
         }
         .expired-message {
             display: none;
             text-align: center;
-            padding: 48px 24px;
+            padding: 28px 8px 12px;
         }
         .expired-message h2 {
-            color: #e74c3c;
-            font-size: 24px;
-            margin-bottom: 16px;
+            font-family: "Cormorant Garamond", Georgia, serif;
+            font-size: 32px;
+            font-weight: 500;
+            margin-bottom: 10px;
         }
         .expired-message p {
-            color: #7f8c8d;
-            font-size: 16px;
+            color: var(--mute);
+            font-size: 14px;
+            line-height: 1.5;
         }
-        .countdown {
-            text-align: center;
-            margin-bottom: 24px;
-            padding: 12px 20px;
-            background: #e8f4fd;
-            border-radius: 10px;
-            color: #2980b9;
-            font-size: 15px;
-            font-weight: 600;
-        }
-        @media (max-width: 640px) {
-            .container {
-                padding: 32px 24px;
-            }
-            h1 {
-                font-size: 26px;
-            }
-            .download-item {
-                padding: 20px;
-            }
+        @media (max-width: 420px) {
+            h1 { font-size: 34px; }
+            .sheet { padding: 28px 16px 22px; }
+            .grid { grid-template-columns: 1fr; }
+            .card.span { grid-column: auto; }
         }
     </style>
 </head>
 <body>
-    <div class="container">
-        <div id="expired-message" class="expired-message">
-            <h2>This QR code has expired</h2>
-            <p>Photo links expire after 30 days. Please take a new photo to get a fresh link.</p>
-        </div>
-        <div id="download-content">
-        ${if (logoUrl != null) """<div class="header-logo"><img src="$logoUrl" alt="Logo" /></div>""" else ""}
-        <h1>Download Your Photos</h1>
-        <p class="subtitle">Select the files you'd like to download</p>
-        <p id="countdown" class="countdown" style="display:none;"></p>
-        
-        <div class="download-item">
-            <h2>Colored Photo</h2>
-            <a href="$coloredUrl" target="_blank"><img src="$coloredUrl" alt="Colored Photo Preview" class="preview-image" /></a>
-            <a href="$coloredUrl" download class="download-btn">Download Colored Photo</a>
-        </div>
-        
-        <div class="download-item bw-item">
-            <h2>Black &amp; White Photo</h2>
-            <a href="$bwUrl" target="_blank"><img src="$bwUrl" alt="Black &amp; White Photo Preview" class="preview-image" /></a>
-            <a href="$bwUrl" download class="download-btn">Download B&W Photo</a>
-        </div>
-        
-        <div class="footer">
-            <div class="copyright">
-                Copyright &copy; <a href="https://lancesamaniego.xyz" target="_blank">lancesamaniego.xyz</a>
+    <div class="frame">
+        <div class="sheet">
+            <div id="expired-message" class="expired-message">
+                <span class="kicker">Photobooth</span>
+                <h2>This link has expired</h2>
+                <p>Photo links expire after 30 days. Please take a new photo to get a fresh link.</p>
             </div>
-        </div>
+            <div id="download-content">
+                <span class="kicker">Photobooth</span>
+                ${if (logoUrl != null) """<div class="header-logo"><img src="$logoUrl" alt="Logo" /></div>""" else ""}
+                <h1>Your photos</h1>
+                <p class="subtitle">Save the files you want to keep</p>
+                <div class="countdown-wrap">
+                    <p id="countdown" class="countdown"></p>
+                </div>
+
+                <article class="hero card">
+                    <p class="label">Colored</p>
+                    <a href="$coloredUrl" target="_blank"><img src="$coloredUrl" alt="Colored Photo" class="preview-image" /></a>
+                    <a href="$coloredUrl" download class="download-btn">Download</a>
+                </article>
+
+                <div class="grid">
+                    <article class="card">
+                        <p class="label">Black &amp; White</p>
+                        <a href="$bwUrl" target="_blank"><img src="$bwUrl" alt="Black and White Photo" class="preview-image" /></a>
+                        <a href="$bwUrl" download class="download-btn">Download</a>
+                    </article>
+                    ${if (!gifUrl.isNullOrBlank()) """
+                    <article class="card">
+                        <p class="label">GIF / Boomerang</p>
+                        <a href="$gifUrl" target="_blank"><img src="$gifUrl" alt="GIF Boomerang" class="preview-image" /></a>
+                        <a href="$gifUrl" download class="download-btn">Download</a>
+                    </article>
+                    """ else ""}
+                </div>
+
+                ${if (!loopUrl.isNullOrBlank()) """
+                <article class="card span">
+                    <p class="label">Loop</p>
+                    <a href="$loopUrl" target="_blank"><img src="$loopUrl" alt="Loop" class="preview-image" /></a>
+                    <a href="$loopUrl" download class="download-btn">Download</a>
+                </article>
+                """ else ""}
+
+                <div class="footer">
+                    <div class="copyright">
+                        Copyright &copy; <a href="https://lancesamaniego.xyz" target="_blank">lancesamaniego.xyz</a>
+                    </div>
+                </div>
+            </div>
         </div>
     </div>
 </body>

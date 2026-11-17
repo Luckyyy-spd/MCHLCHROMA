@@ -1,8 +1,6 @@
 package com.photobooth.app
 
-import android.app.PendingIntent
 import android.content.Context
-import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.ColorMatrix
@@ -18,32 +16,18 @@ import android.widget.Toast
  */
 object ThermalPrintHelper {
 
-    private const val PREFS_NAME = "printer_prefs"
-    private const val PREF_USB_DEVICE = "pref_usb_device"
     private const val DEVICE_WIDTH = 576 // 80mm @ 203dpi
 
     fun printBitmapUsb(context: Context, source: Bitmap, copies: Int = 1, doCutAfter: Boolean = true): Boolean {
         try {
-            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             val usbManager = context.getSystemService(Context.USB_SERVICE) as UsbManager
-            val saved = prefs.getString(PREF_USB_DEVICE, null) ?: run {
-                Toast.makeText(context, "No USB printer selected. Set one in Print Options first.", Toast.LENGTH_LONG).show()
-                return false
-            }
-            val target = usbManager.deviceList.values.firstOrNull { d ->
-                "${d.vendorId}:${d.productId}:${d.deviceName}" == saved
-            } ?: run {
-                Toast.makeText(context, "Selected USB device not found", Toast.LENGTH_LONG).show()
+            val target = BoothPrinters.resolveUsbPrinter(context) ?: run {
+                Toast.makeText(context, "No USB printer found. Plug it in and try again.", Toast.LENGTH_LONG).show()
                 return false
             }
 
-            if (!usbManager.hasPermission(target)) {
-                val intent = Intent(context, context.javaClass).setAction("USB_PERMISSION")
-                val pi = PendingIntent.getBroadcast(
-                    context, 0, intent, PendingIntent.FLAG_IMMUTABLE
-                )
-                usbManager.requestPermission(target, pi)
-                Toast.makeText(context, "Grant USB permission and retry", Toast.LENGTH_LONG).show()
+            if (!BoothPrinters.ensureUsbPermission(context, target)) {
+                Toast.makeText(context, "Allow USB printer access, then print again.", Toast.LENGTH_LONG).show()
                 return false
             }
 

@@ -14,6 +14,7 @@ import android.view.LayoutInflater
 import android.view.View
 import android.widget.Button
 import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
 import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -22,6 +23,7 @@ import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.constraintlayout.widget.ConstraintLayout
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -33,7 +35,7 @@ import kotlin.math.roundToInt
 
 /**
  * Canon Selphy template picker shown **before** [PhotoPreviewActivity].
- * Pick a design (up to 6), then tap Next to continue to print preview.
+ * Pick a design (up to 10), then tap Next to continue to print preview.
  */
 class SelphyTemplatePreviewActivity : AppCompatActivity() {
 
@@ -41,6 +43,8 @@ class SelphyTemplatePreviewActivity : AppCompatActivity() {
     private lateinit var sampleImageView: ImageView
     private lateinit var previewLoadingIndicator: ProgressBar
     private lateinit var templateGrid: LinearLayout
+    private lateinit var templateScroll: HorizontalScrollView
+    private lateinit var templateStrip: LinearLayout
     private lateinit var bgPrefs: SharedPreferences
 
     private var decodedPhotos: List<Bitmap?>? = null
@@ -57,7 +61,7 @@ class SelphyTemplatePreviewActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         FullscreenMode.apply(this)
-        if (templateId !in 1..12) {
+        if (!CanonSelphyLayoutRegistry.isSelphyLayoutId(templateId)) {
             Toast.makeText(this, "Invalid Selphy layout", Toast.LENGTH_SHORT).show()
             finish()
             return
@@ -71,10 +75,13 @@ class SelphyTemplatePreviewActivity : AppCompatActivity() {
         sampleImageView = findViewById(R.id.sampleImageView)
         previewLoadingIndicator = findViewById(R.id.previewLoadingIndicator)
         templateGrid = findViewById(R.id.templateGrid)
+        templateScroll = findViewById(R.id.templateScroll)
+        templateStrip = findViewById(R.id.templateStrip)
 
         SelphyCustomTemplateStore.ensureActiveDesignIsPreviewSelectable(this, templateId)
         templateDesigns = selectableTemplateDesigns()
-        selectedDesignId = resolveInitialDesignId()
+        selectedDesignId = templateDesigns.firstOrNull()?.id
+        selectedDesignId?.let { SelphyCustomTemplateStore.setActiveDesign(this, templateId, it) }
 
         loadBackground()
         applyPreviewLeftPaneExtraVerticalMarginPct()
@@ -112,19 +119,6 @@ class SelphyTemplatePreviewActivity : AppCompatActivity() {
             .take(SelphyCustomTemplateStore.MAX_PREVIEW_TEMPLATE_COUNT)
     }
 
-    /** Left preview + initial selection: prefer picker-visible designs, else fall back to active design. */
-    private fun resolveInitialDesignId(): String? {
-        val book = SelphyCustomTemplateStore.loadDesignBook(this, templateId) ?: return null
-        val selectableIds = templateDesigns.map { it.id }.toSet()
-        val activeId = book.activeDesignId
-        return when {
-            activeId in selectableIds -> activeId
-            templateDesigns.isNotEmpty() -> templateDesigns.first().id
-            book.designs.any { it.id == activeId } -> activeId
-            else -> book.designs.firstOrNull()?.id
-        }
-    }
-
     private fun wireChromeButtons() {
         findViewById<ImageButton>(R.id.backButton).apply {
             alpha = 0f
@@ -144,11 +138,76 @@ class SelphyTemplatePreviewActivity : AppCompatActivity() {
             setOnClickListener { openPreviewWithSelectedTemplate() }
         }
         findViewById<ConstraintLayout>(R.id.templateRightPane).post {
+            buildTemplateChooser()
+        }
+    }
+
+    private fun buildTemplateChooser() {
+        if (OperatorSettings.isTemplatePickerScrollable(this)) {
+            buildTemplateScroll()
+        } else {
             buildTemplateGrid()
         }
     }
 
+    private fun buildTemplateScroll() {
+        templateGrid.removeAllViews()
+        templateGrid.visibility = View.GONE
+        templateScroll.visibility = View.VISIBLE
+        templateStrip.removeAllViews()
+        if (templateDesigns.isEmpty()) return
+        val gridContainer = findViewById<FrameLayout>(R.id.templateGridContainer)
+        val runBuild = Runnable {
+            if (isFinishing) return@Runnable
+            val inflater = LayoutInflater.from(this)
+            val count = templateDesigns.size
+            val density = resources.displayMetrics.density
+            val gapPx = (12f * density).roundToInt()
+            val padPx = (8f * density).roundToInt()
+            val availableWidth = gridContainer.width.takeIf { it > 0 }
+                ?: resources.displayMetrics.widthPixels
+            val availableHeight = gridContainer.height.takeIf { it > 0 }
+                ?: (resources.displayMetrics.heightPixels * 0.28f).roundToInt()
+            val innerHeight = (availableHeight - padPx * 2).coerceAtLeast(1)
+            val canScroll = count > 3
+            val visibleSlots = if (canScroll) 3.5f else count.coerceAtLeast(1).toFloat()
+            val gapsInView = if (canScroll) 3 else (count - 1).coerceAtLeast(0)
+            val sidePad = if (canScroll) padPx else padPx * 2
+            val widthForCells = (availableWidth - sidePad - gapPx * gapsInView).coerceAtLeast(1)
+            val pageAspect = templatePageAspectWidthOverHeight()
+            val cellWidthF = widthForCells / visibleSlots
+            val cellHeightF = (cellWidthF / pageAspect).coerceAtMost(innerHeight.toFloat())
+            val cellWidth = cellWidthF.roundToInt().coerceAtLeast(1)
+            val cellHeight = cellHeightF.roundToInt().coerceAtLeast(1)
+            templateStrip.layoutDirection = View.LAYOUT_DIRECTION_LTR
+            templateStrip.setPadding(padPx, padPx, padPx, padPx)
+            templateStrip.gravity = Gravity.CENTER_VERTICAL or
+                if (canScroll) Gravity.START else Gravity.CENTER_HORIZONTAL
+            templateDesigns.forEachIndexed { index, design ->
+                val item = inflater.inflate(R.layout.item_selphy_template_option, templateStrip, false)
+                item.tag = design.id
+                item.isClickable = true
+                item.isFocusable = true
+                item.foreground = null
+                item.setOnClickListener { selectTemplate(design.id) }
+                val lp = LinearLayout.LayoutParams(cellWidth, cellHeight).apply {
+                    if (index > 0) marginStart = gapPx
+                }
+                templateStrip.addView(item, lp)
+            }
+            refreshTemplateSelection()
+            updateTemplateThumbnailsIfReady()
+        }
+        if (gridContainer.width <= 0 || gridContainer.height <= 0) {
+            gridContainer.post(runBuild)
+        } else {
+            runBuild.run()
+        }
+    }
+
     private fun buildTemplateGrid() {
+        templateScroll.visibility = View.GONE
+        templateGrid.visibility = View.VISIBLE
         templateGrid.removeAllViews()
         if (templateDesigns.isEmpty()) return
         val rightPane = findViewById<ConstraintLayout>(R.id.templateRightPane)
@@ -159,7 +218,11 @@ class SelphyTemplatePreviewActivity : AppCompatActivity() {
             val inflater = LayoutInflater.from(this)
             val count = templateDesigns.size
             val density = resources.displayMetrics.density
-            val gapPx = (14f * density).roundToInt()
+            val gapPx = when {
+                count >= 9 -> (8f * density).roundToInt()
+                count >= 7 -> (10f * density).roundToInt()
+                else -> (14f * density).roundToInt()
+            }
             val gridWidth = rightPane.width.takeIf { it > 0 }?.let {
                 it - rightPane.paddingLeft - rightPane.paddingRight
             } ?: ((resources.displayMetrics.widthPixels * 0.5f) - (86f * density)).toInt()
@@ -195,9 +258,10 @@ class SelphyTemplatePreviewActivity : AppCompatActivity() {
             val blockWidth = fullRowWidth + gapPx * 2
             val blockHeight = cellHeight * rowCount + gapPx * (rowCount - 1) + gapPx * 2
             templateGrid.layoutParams = FrameLayout.LayoutParams(blockWidth, blockHeight).apply {
-                gravity = Gravity.CENTER_HORIZONTAL or
-                    if (count < MAX_PREVIEW_GRID) Gravity.CENTER_VERTICAL else Gravity.TOP
+                gravity = Gravity.CENTER
             }
+            templateGrid.layoutDirection = View.LAYOUT_DIRECTION_LTR
+            templateGrid.gravity = Gravity.START or Gravity.TOP
             templateGrid.setPadding(gapPx, gapPx, gapPx, gapPx)
 
             fun bindTemplateOption(item: View, design: SelphyCustomTemplateStore.Design) {
@@ -205,7 +269,6 @@ class SelphyTemplatePreviewActivity : AppCompatActivity() {
                 item.isClickable = true
                 item.isFocusable = true
                 item.foreground = null
-                item.background = null
                 item.setOnClickListener { selectTemplate(design.id) }
             }
 
@@ -218,7 +281,10 @@ class SelphyTemplatePreviewActivity : AppCompatActivity() {
 
                 val rowLayout = LinearLayout(this).apply {
                     orientation = LinearLayout.HORIZONTAL
-                    gravity = if (isPartialRow) Gravity.CENTER_HORIZONTAL else Gravity.START
+                    layoutDirection = View.LAYOUT_DIRECTION_LTR
+                    // Full rows start at left; a short last row sits on the right so the
+                    // last template is bottom-right.
+                    gravity = if (isPartialRow) Gravity.END else Gravity.START
                 }
                 for (index in rowStart until rowEnd) {
                     val design = templateDesigns[index]
@@ -234,14 +300,15 @@ class SelphyTemplatePreviewActivity : AppCompatActivity() {
                     rowLayout.addView(item, itemLp)
                 }
                 val rowLp = LinearLayout.LayoutParams(
-                    if (isPartialRow) fullRowWidth else LinearLayout.LayoutParams.WRAP_CONTENT,
+                    fullRowWidth,
                     cellHeight,
                 ).apply {
                     if (row > 0) topMargin = gapPx
-                    gravity = Gravity.CENTER_HORIZONTAL
+                    gravity = Gravity.START
                 }
                 templateGrid.addView(rowLayout, rowLp)
             }
+            refreshTemplateSelection()
             updateTemplateThumbnailsIfReady()
         }
         if (gridContainer.height <= 0) {
@@ -251,7 +318,7 @@ class SelphyTemplatePreviewActivity : AppCompatActivity() {
         }
     }
 
-    /** Picks column/row counts so fewer than 6 templates scale up to fill the grid area. */
+    /** Picks column/row counts so 1–10 templates scale to fill the grid area. */
     private fun gridShapeForTemplateCount(
         count: Int,
         innerGridWidth: Int,
@@ -259,17 +326,14 @@ class SelphyTemplatePreviewActivity : AppCompatActivity() {
         pageAspect: Float,
         gapPx: Int,
     ): Pair<Int, Int> {
-        val candidates = when (count.coerceAtMost(MAX_PREVIEW_GRID)) {
-            1 -> listOf(1 to 1)
-            2 -> listOf(2 to 1, 1 to 2)
-            3 -> listOf(3 to 1, 1 to 3)
-            4 -> listOf(2 to 2)
-            5 -> listOf(3 to 2) // 3 top, 2 bottom centered
-            else -> listOf(3 to 2)
-        }
-        return candidates.maxBy { (cols, rows) ->
-            maxCellArea(cols, rows, innerGridWidth, innerGridHeight, pageAspect, gapPx)
-        }
+        val n = count.coerceIn(1, MAX_PREVIEW_GRID)
+        return (1..n).map { cols ->
+            cols to ((n + cols - 1) / cols)
+        }.maxWith(
+            compareBy<Pair<Int, Int>> { (cols, rows) ->
+                maxCellArea(cols, rows, innerGridWidth, innerGridHeight, pageAspect, gapPx)
+            }.thenBy { (_, rows) -> -rows },
+        )
     }
 
     private fun maxCellArea(
@@ -295,7 +359,15 @@ class SelphyTemplatePreviewActivity : AppCompatActivity() {
         if (templateDesigns.none { it.id == designId }) return
         selectedDesignId = designId
         SelphyCustomTemplateStore.setActiveDesign(this, templateId, designId)
+        refreshTemplateSelection()
         updateLayoutPreview(designId)
+    }
+
+    private fun refreshTemplateSelection() {
+        val selected = ContextCompat.getDrawable(this, R.drawable.bg_selphy_filter_layout_selected)
+        forEachTemplateOptionView { item ->
+            item.background = if (item.tag == selectedDesignId) selected else null
+        }
     }
 
     /** 4R page width ÷ height for the active layout (portrait or landscape sheet). */
@@ -361,7 +433,7 @@ class SelphyTemplatePreviewActivity : AppCompatActivity() {
         setPreviewLoading(true)
         lifecycleScope.launch {
             val paths = intent.getStringArrayListExtra("photoPaths")
-            val need = CanonSelphyLayoutRegistry.boothMapping(templateId).photoCount
+            val need = CanonSelphyLayoutRegistry.photoCount(this@SelphyTemplatePreviewActivity, templateId)
             val firstPath = paths?.firstOrNull { !it.isNullOrBlank() }
 
             val loaded = withContext(Dispatchers.IO) {
@@ -424,7 +496,7 @@ class SelphyTemplatePreviewActivity : AppCompatActivity() {
     }
 
     private fun updateTemplateThumbnailsIfReady() {
-        if (templateThumbBitmaps.isEmpty() || templateGrid.childCount <= 0) return
+        if (templateThumbBitmaps.isEmpty()) return
         forEachTemplateOptionView { child ->
             val designId = child.tag as? String ?: return@forEachTemplateOptionView
             templateThumbBitmaps[designId]?.let { bmp ->
@@ -434,6 +506,12 @@ class SelphyTemplatePreviewActivity : AppCompatActivity() {
     }
 
     private inline fun forEachTemplateOptionView(action: (View) -> Unit) {
+        if (templateScroll.visibility == View.VISIBLE) {
+            for (i in 0 until templateStrip.childCount) {
+                action(templateStrip.getChildAt(i))
+            }
+            return
+        }
         for (rowIndex in 0 until templateGrid.childCount) {
             val row = templateGrid.getChildAt(rowIndex) as? LinearLayout ?: continue
             for (itemIndex in 0 until row.childCount) {
@@ -443,7 +521,11 @@ class SelphyTemplatePreviewActivity : AppCompatActivity() {
     }
 
     private fun cropForSelphyFallback(source: Bitmap): Bitmap {
-        val targetRatio = CanonSelphyGeometry.dualStripCellAspectRatioForTemplate(templateId)
+        val targetRatio = if (CanonSelphyLayoutRegistry.isCustomLayoutId(templateId)) {
+            SelphyCustomLayoutStore.firstSlotAspectRatio(this, templateId)
+        } else {
+            CanonSelphyGeometry.dualStripCellAspectRatioForTemplate(templateId)
+        }
         val bmpW = source.width
         val bmpH = source.height
         val bmpRatio = bmpW.toFloat() / bmpH.toFloat()
@@ -465,6 +547,7 @@ class SelphyTemplatePreviewActivity : AppCompatActivity() {
         designId: String,
         dpi: Int,
     ): Bitmap = CanonSelphyTemplateCompositor.compose(
+        this,
         templateId,
         dpi,
         sources,
@@ -473,6 +556,7 @@ class SelphyTemplatePreviewActivity : AppCompatActivity() {
         portraitDualStripPreview = false,
         mirrorPhotosHorizontally = true,
         pageBackgroundColor = SelphyCustomTemplateStore.designBackgroundColor(this, templateId, designId),
+        designId = designId,
         beforeDrawPhotos = { canvas, pw, ph ->
             SelphyCustomTemplateStore.drawOverlayLayersForDesign(
                 this,

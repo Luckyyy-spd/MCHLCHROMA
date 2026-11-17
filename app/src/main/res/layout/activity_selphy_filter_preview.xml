@@ -122,79 +122,26 @@
                 android:id="@+id/filterGrid"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_gravity="center"
-                android:gravity="center"
-                android:orientation="vertical">
+                android:layout_gravity="center_horizontal|top"
+                android:gravity="center_horizontal"
+                android:orientation="vertical" />
+
+            <HorizontalScrollView
+                android:id="@+id/filterScroll"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:fillViewport="true"
+                android:overScrollMode="ifContentScrolls"
+                android:scrollbars="none"
+                android:visibility="gone">
 
                 <LinearLayout
-                    android:id="@+id/filterGridRowTop"
+                    android:id="@+id/filterStrip"
                     android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:orientation="horizontal">
-
-                    <ImageView
-                        android:id="@+id/filterOriginal"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:alpha="1"
-                        android:background="@drawable/bg_selphy_filter_item"
-                        android:clickable="true"
-                        android:contentDescription="@string/selphy_filter_original"
-                        android:cropToPadding="true"
-                        android:focusable="true"
-                        android:padding="3dp"
-                        android:scaleType="centerCrop" />
-
-                    <ImageView
-                        android:id="@+id/filterBw"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="14dp"
-                        android:alpha="1"
-                        android:background="@drawable/bg_selphy_filter_item"
-                        android:clickable="true"
-                        android:contentDescription="@string/selphy_filter_bw"
-                        android:cropToPadding="true"
-                        android:focusable="true"
-                        android:padding="3dp"
-                        android:scaleType="centerCrop" />
-                </LinearLayout>
-
-                <LinearLayout
-                    android:id="@+id/filterGridRowBottom"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="14dp"
-                    android:orientation="horizontal">
-
-                    <ImageView
-                        android:id="@+id/filterVivid"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:alpha="1"
-                        android:background="@drawable/bg_selphy_filter_item"
-                        android:clickable="true"
-                        android:contentDescription="@string/selphy_filter_vivid"
-                        android:cropToPadding="true"
-                        android:focusable="true"
-                        android:padding="3dp"
-                        android:scaleType="centerCrop" />
-
-                    <ImageView
-                        android:id="@+id/filterVintage"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="14dp"
-                        android:alpha="1"
-                        android:background="@drawable/bg_selphy_filter_item"
-                        android:clickable="true"
-                        android:contentDescription="@string/selphy_filter_vintage"
-                        android:cropToPadding="true"
-                        android:focusable="true"
-                        android:padding="3dp"
-                        android:scaleType="centerCrop" />
-                </LinearLayout>
-            </LinearLayout>
+                    android:layout_height="match_parent"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal" />
+            </HorizontalScrollView>
         </FrameLayout>
 
         <Button

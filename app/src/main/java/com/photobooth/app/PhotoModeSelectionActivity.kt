@@ -1,5 +1,6 @@
 package com.photobooth.app
 
+import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
 import com.photobooth.app.HomeActivity
@@ -27,6 +28,7 @@ import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.constraintlayout.widget.ConstraintLayout
+import androidx.constraintlayout.widget.ConstraintSet
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -54,16 +56,28 @@ class PhotoModeSelectionActivity : AppCompatActivity() {
         private const val KEY_CLASSIC4_VISIBLE = "classic4_visible"
         private const val KEY_TRIO_VISIBLE = "trio_visible"
         private const val KEY_TWINSTRIP_VISIBLE = "twinstrip_visible"
-        private const val KEY_LAYOUT_COMBINATION = "layout_combination"
+        const val KEY_LAYOUT_COMBINATION = "layout_combination"
         
         /** Thermal receipt layouts (default) vs Canon Selphy 4×6 photo output. */
         const val KEY_PRINT_OUTPUT_MODE = "print_output_mode"
         const val PRINT_OUTPUT_RECEIPT = "receipt"
         const val PRINT_OUTPUT_CANON_SELPHY = "canon_selphy"
 
+        /** Operator setting: photo-only, receipt-only, or guest chooses. */
+        const val KEY_BOOTH_MODE = "booth_guest_mode"
+        const val BOOTH_MODE_PHOTO = "photo"
+        const val BOOTH_MODE_RECEIPT = "receipt"
+        const val BOOTH_MODE_BOTH = "both"
+
         const val EXTRA_LAYOUT_COMBINATION = "layout_combination"
         /** Passed to [PhotoBoothActivity] / [PhotoPreviewActivity] when a Canon Selphy layout A–L (ids 1–12) is chosen. */
         const val EXTRA_CANON_SELPHY_LAYOUT_ID = "canon_selphy_layout_id"
+        const val EXTRA_FROM_GUEST_MODE = "from_guest_mode"
+        const val EXTRA_FORCE_PHOTO = "force_photo_chooser"
+        const val EXTRA_ADMIN_CHOOSER = "admin_chooser"
+        const val EXTRA_ADMIN_OPEN = "admin_open"
+        const val ADMIN_OPEN_QUADRANTS = "quadrants"
+        const val ADMIN_OPEN_SLOTS = "slots"
 
         @JvmStatic
         fun readPrintOutputMode(prefs: SharedPreferences): String =
@@ -72,12 +86,77 @@ class PhotoModeSelectionActivity : AppCompatActivity() {
         @JvmStatic
         fun isCanonSelphyPrintMode(prefs: SharedPreferences): Boolean =
             readPrintOutputMode(prefs) == PRINT_OUTPUT_CANON_SELPHY
+
+        @JvmStatic
+        fun readBoothMode(prefs: SharedPreferences): String {
+            val stored = prefs.getString(KEY_BOOTH_MODE, null)
+            if (stored == BOOTH_MODE_PHOTO || stored == BOOTH_MODE_RECEIPT || stored == BOOTH_MODE_BOTH) {
+                return stored
+            }
+            return if (isCanonSelphyPrintMode(prefs)) BOOTH_MODE_PHOTO else BOOTH_MODE_RECEIPT
+        }
+
+        @JvmStatic
+        fun setBoothMode(prefs: SharedPreferences, mode: String) {
+            val editor = prefs.edit().putString(KEY_BOOTH_MODE, mode)
+            when (mode) {
+                BOOTH_MODE_PHOTO -> editor.putString(KEY_PRINT_OUTPUT_MODE, PRINT_OUTPUT_CANON_SELPHY)
+                BOOTH_MODE_RECEIPT -> editor.putString(KEY_PRINT_OUTPUT_MODE, PRINT_OUTPUT_RECEIPT)
+            }
+            editor.apply()
+        }
+
+        @JvmStatic
+        fun applySessionPrintOutput(prefs: SharedPreferences, photo: Boolean) {
+            prefs.edit().putString(
+                KEY_PRINT_OUTPUT_MODE,
+                if (photo) PRINT_OUTPUT_CANON_SELPHY else PRINT_OUTPUT_RECEIPT
+            ).apply()
+        }
+
+        @JvmStatic
+        fun startChooser(context: Context, fromGuestMode: Boolean = false) {
+            ChooserBackgroundCache.preload(context)
+            val intent = Intent(context, PhotoModeSelectionActivity::class.java)
+            if (fromGuestMode) intent.putExtra(EXTRA_FROM_GUEST_MODE, true)
+            context.startActivity(intent)
+        }
+
+        @JvmStatic
+        fun startAdminEditor(context: Context, photo: Boolean, open: String) {
+            ChooserBackgroundCache.preload(context)
+            context.startActivity(
+                Intent(context, PhotoModeSelectionActivity::class.java).apply {
+                    putExtra(EXTRA_FORCE_PHOTO, photo)
+                    putExtra(EXTRA_ADMIN_CHOOSER, true)
+                    putExtra(EXTRA_ADMIN_OPEN, open)
+                },
+            )
+        }
+
+        @JvmStatic
+        fun startGuestFlow(context: Context) {
+            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            when (readBoothMode(prefs)) {
+                BOOTH_MODE_PHOTO -> {
+                    applySessionPrintOutput(prefs, photo = true)
+                    startChooser(context)
+                }
+                BOOTH_MODE_RECEIPT -> {
+                    applySessionPrintOutput(prefs, photo = false)
+                    startChooser(context)
+                }
+                else -> {
+                    context.startActivity(Intent(context, GuestModeSelectionActivity::class.java))
+                }
+            }
+        }
         
-        private const val PREFS_LAYOUT_PREVIEW_IMAGES = "LayoutPreviewImagesPrefs"
-        private const val KEY_SOLO_PREVIEW = "solo_preview_image"
-        private const val KEY_CLASSIC4_PREVIEW = "classic4_preview_image"
-        private const val KEY_TRIO_PREVIEW = "trio_preview_image"
-        private const val KEY_TWINSTRIP_PREVIEW = "twinstrip_preview_image"
+        const val PREFS_LAYOUT_PREVIEW_IMAGES = "LayoutPreviewImagesPrefs"
+        const val KEY_SOLO_PREVIEW = "solo_preview_image"
+        const val KEY_CLASSIC4_PREVIEW = "classic4_preview_image"
+        const val KEY_TRIO_PREVIEW = "trio_preview_image"
+        const val KEY_TWINSTRIP_PREVIEW = "twinstrip_preview_image"
         private const val KEY_HEADER_IMAGE = "header_image_path"
         
         private const val PREFS_UPLOADED_IMAGES = "UploadedImagesPrefs"
@@ -105,6 +184,10 @@ class PhotoModeSelectionActivity : AppCompatActivity() {
     private var twinStripPreviewImage: android.widget.ImageView? = null
     
     private var layoutCombination: String = "all"
+    private var usingPhotoChooser: Boolean = false
+    private var isAdminChooser: Boolean = false
+
+    fun isAdminChooserSession(): Boolean = isAdminChooser
 
     private var canonSelphyThumbLoadGeneration: Int = 0
 
@@ -130,9 +213,17 @@ class PhotoModeSelectionActivity : AppCompatActivity() {
             ?: prefs.getString(KEY_LAYOUT_COMBINATION, "all") 
             ?: "all"
         
-        if (isCanonSelphyPrintMode(prefs)) {
+        ChooserBackgroundCache.applyToWindow(window, this)
+        isAdminChooser = intent.getBooleanExtra(EXTRA_ADMIN_CHOOSER, false)
+        usingPhotoChooser = if (intent.hasExtra(EXTRA_FORCE_PHOTO)) {
+            intent.getBooleanExtra(EXTRA_FORCE_PHOTO, false)
+        } else {
+            isCanonSelphyPrintMode(prefs)
+        }
+        if (usingPhotoChooser) {
             setContentView(R.layout.activity_photo_mode_selection_canon_selphy)
             rootLayout = findViewById(R.id.rootLayout)
+            ChooserBackgroundCache.applyToWindowAndView(this, rootLayout)
             loadBackground()
             loadPadding()
             headerImage = findViewById(R.id.headerImage)
@@ -140,15 +231,11 @@ class PhotoModeSelectionActivity : AppCompatActivity() {
             setupHeaderLongPressListener()
             setupCanonSelphyChooserGrid()
             applyInvisibleChooserChromeButtons()
-            findViewById<ImageButton>(R.id.backButton).setOnClickListener {
-                val i = Intent(this, HomeActivity::class.java)
-                i.flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_NEW_TASK
-                startActivity(i)
-                finish()
-            }
+            findViewById<ImageButton>(R.id.backButton).setOnClickListener { leaveChooser() }
             findViewById<ImageButton>(R.id.menuButton).setOnClickListener {
                 showMainMenuDialog()
             }
+            maybeOpenAdminTool()
             return
         }
         
@@ -157,6 +244,7 @@ class PhotoModeSelectionActivity : AppCompatActivity() {
         setContentView(layoutResId)
         
         rootLayout = findViewById(R.id.rootLayout)
+        ChooserBackgroundCache.applyToWindowAndView(this, rootLayout)
         
         applyInvisibleChooserChromeButtons()
         
@@ -188,49 +276,48 @@ class PhotoModeSelectionActivity : AppCompatActivity() {
         
         // Back button in upper left corner (may be null in some layout combinations)
         val backButton = findViewById<android.widget.ImageButton>(R.id.backButton)
-        backButton?.setOnClickListener {
-            val intent = Intent(this, HomeActivity::class.java)
-            intent.flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_NEW_TASK
-            startActivity(intent)
-            finish()
-        }
+        backButton?.setOnClickListener { leaveChooser() }
         
         // Menu button in upper right corner (may be null in some layout combinations)
         val menuButton = findViewById<android.widget.ImageButton>(R.id.menuButton)
         menuButton?.setOnClickListener {
             showMainMenuDialog()
         }
+        maybeOpenAdminTool()
     }
 
     override fun onResume() {
         super.onResume()
-        if (isCanonSelphyPrintMode(prefs) && findViewById<View?>(R.id.canonSelphyGrid) != null) {
+        if (usingPhotoChooser && findViewById<View?>(R.id.canonSelphyGrid) != null) {
             refreshCanonSelphyChooserTiles()
+        }
+    }
+
+    private fun leaveChooser() {
+        if (isAdminChooser || intent.getBooleanExtra(EXTRA_FROM_GUEST_MODE, false)) {
+            finish()
+            return
+        }
+        val home = Intent(this, HomeActivity::class.java)
+        home.flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_NEW_TASK
+        startActivity(home)
+        finish()
+    }
+
+    private fun maybeOpenAdminTool() {
+        if (!isAdminChooser) return
+        val open = intent.getStringExtra(EXTRA_ADMIN_OPEN) ?: return
+        rootLayout.post {
+            when (open) {
+                ADMIN_OPEN_QUADRANTS -> showChooseLayoutImagesDialog()
+                ADMIN_OPEN_SLOTS -> showCanonSelphyChooserSlotsDialog()
+            }
         }
     }
     
     private suspend fun loadBackgroundAsync() {
-        val defaultDrawable = R.drawable.bg_chooselayout
-        val overridePath = prefs.getString(KEY_CHOOSELAYOUT_BG, null)
-        val pageId = if (isCanonSelphyPrintMode(prefs)) {
-            EditedDefaultBackgrounds.CHOOSE_LAYOUT_4R
-        } else {
-            EditedDefaultBackgrounds.CHOOSE_LAYOUT
-        }
-        val bgPath = EditedDefaultBackgrounds.resolvePath(
-            this@PhotoModeSelectionActivity, overridePath, pageId
-        )
-        val bitmap = withContext(Dispatchers.IO) {
-            if (bgPath != null) {
-                try { BitmapFactory.decodeFile(bgPath) } catch (e: Exception) { null }
-            } else null
-        }
         withContext(Dispatchers.Main) {
-            if (bitmap != null) {
-                rootLayout.background = android.graphics.drawable.BitmapDrawable(resources, bitmap)
-            } else {
-                rootLayout.setBackgroundResource(defaultDrawable)
-            }
+            ChooserBackgroundCache.applyToWindowAndView(this@PhotoModeSelectionActivity, rootLayout)
         }
     }
     
@@ -258,34 +345,58 @@ class PhotoModeSelectionActivity : AppCompatActivity() {
 
         // Top Left Quadrant - Solo Frame
         topLeftQuadrant?.setOnClickListener {
-            val intent = Intent(this, PhotoBoothActivity::class.java)
-            intent.putExtra("photoMode", 1)
-            intent.putExtra("layoutMode", "single")
-            startActivity(intent)
+            if (isAdminChooser) {
+                showLayoutEditDialog("solo", "Solo")
+                return@setOnClickListener
+            }
+            startBoothAfterPayment(
+                Intent(this, PhotoBoothActivity::class.java).apply {
+                    putExtra("photoMode", 1)
+                    putExtra("layoutMode", "single")
+                }
+            )
         }
         
         // Top Right Quadrant - Classic 4
         topRightQuadrant?.setOnClickListener {
-            val intent = Intent(this, PhotoBoothActivity::class.java)
-            intent.putExtra("photoMode", 4)
-            intent.putExtra("layoutMode", "2x2")
-            startActivity(intent)
+            if (isAdminChooser) {
+                showLayoutEditDialog("classic4", "Classic 4")
+                return@setOnClickListener
+            }
+            startBoothAfterPayment(
+                Intent(this, PhotoBoothActivity::class.java).apply {
+                    putExtra("photoMode", 4)
+                    putExtra("layoutMode", "2x2")
+                }
+            )
         }
 
         // Bottom Left Quadrant - Trio Shot
         bottomLeftQuadrant?.setOnClickListener {
-            val intent = Intent(this, PhotoBoothActivity::class.java)
-            intent.putExtra("photoMode", 3)
-            intent.putExtra("layoutMode", "trio")
-            startActivity(intent)
+            if (isAdminChooser) {
+                showLayoutEditDialog("trio", "Trio")
+                return@setOnClickListener
+            }
+            startBoothAfterPayment(
+                Intent(this, PhotoBoothActivity::class.java).apply {
+                    putExtra("photoMode", 3)
+                    putExtra("layoutMode", "trio")
+                }
+            )
         }
 
         // Bottom Right Quadrant - Twin Strip
         bottomRightQuadrant?.setOnClickListener {
-            val intent = Intent(this, PhotoBoothActivity::class.java)
-            intent.putExtra("photoMode", 4)
-            intent.putExtra("layoutMode", "4x2")
-            startActivity(intent)
+            if (isAdminChooser) {
+                showLayoutEditDialog("twinstrip", "Twin Strip")
+                return@setOnClickListener
+            }
+            startBoothAfterPayment(
+                Intent(this, PhotoBoothActivity::class.java).apply {
+                    putExtra("photoMode", 4)
+                    putExtra("layoutMode", "4x2")
+                }
+            )
         }
     }
     
@@ -317,30 +428,7 @@ class PhotoModeSelectionActivity : AppCompatActivity() {
     }
 
     private fun showMainMenuDialog() {
-        val canonSelphyUi = isCanonSelphyPrintMode(prefs)
-        val options = buildList {
-            add(getString(R.string.menu_print_output))
-            if (canonSelphyUi) add(getString(R.string.canon_selphy_edit_template))
-            add(if (canonSelphyUi) getString(R.string.canon_selphy_menu_edit_showcase_images) else "Edit Quadrant Images")
-            add("Change Background")
-            add(getString(R.string.menu_select_layout_combination))
-        }.toTypedArray()
-
-        AlertDialog.Builder(this)
-            .setTitle("Options")
-            .setItems(options) { _, which ->
-                when {
-                    which == 0 -> showPrintOutputModePickerDialog()
-                    canonSelphyUi && which == 1 ->
-                        startActivity(SelphyTemplateEditorActivity.createIntent(this))
-                    which == if (canonSelphyUi) 2 else 1 -> showChooseLayoutImagesDialog()
-                    which == if (canonSelphyUi) 3 else 2 -> showBackgroundSelectionDialog()
-                    canonSelphyUi && which == 4 -> showCanonSelphyChooserSlotsDialog()
-                    !canonSelphyUi && which == 3 -> showLayoutCombinationDialog()
-                }
-            }
-            .setNegativeButton("Cancel", null)
-            .show()
+        showBackgroundSelectionDialog()
     }
 
     private fun canonSelphyChooserSlotKey(slotIndex: Int): String = "canon_selphy_chooser_slot_$slotIndex"
@@ -357,7 +445,7 @@ class PhotoModeSelectionActivity : AppCompatActivity() {
         val fallback = defaultCanonChooserSlotLayoutIds[slotIndex]
         val raw =
             if (prefs.contains(key)) prefs.getInt(key, fallback) else fallback
-        return CanonSelphyLayoutRegistry.coerceToChooserLayoutId(raw)
+        return CanonSelphyLayoutRegistry.coerceToChooserLayoutId(this, raw)
     }
 
     private fun setupCanonSelphyChooserGrid() {
@@ -392,29 +480,125 @@ class PhotoModeSelectionActivity : AppCompatActivity() {
     }
 
     /**
-     * Keep receipt-identical ConstraintLayout 2×2 geometry.
-     * Only toggle visibility for disabled slots — do not reparent into a LinearLayout strip.
+     * Auto-fit the visible Choose layout tiles: 1 centered, 2 side-by-side,
+     * 3 as two on top plus one centered below, 4 as a 2×2 grid.
      */
     private fun rebuildCanonSelphyChooserGridTopology() {
         cacheCanonChooserSlotUiFromInflatedLayout()
-        var enabledIdx = (0..3).filter { readCanonSelphyChooserSlotEnabled(it) }.toMutableList()
+        val root = findViewById<ConstraintLayout>(R.id.rootLayout) ?: return
+        var enabledIdx = (0..3).filter { readCanonSelphyChooserSlotEnabled(it) }
         if (enabledIdx.isEmpty()) {
-            enabledIdx.add(0)
+            enabledIdx = listOf(0)
             prefs.edit().putBoolean(canonSelphyChooserSlotEnabledKey(0), true).apply()
             Toast.makeText(this, R.string.canon_selphy_chooser_need_one_slot, Toast.LENGTH_SHORT).show()
         }
+        val slotViewIds = intArrayOf(
+            R.id.canonSelphySlot0,
+            R.id.canonSelphySlot1,
+            R.id.canonSelphySlot2,
+            R.id.canonSelphySlot3,
+        )
         for (i in 0..3) {
             val ui = canonChooserSlotUi[i] ?: continue
             val enabled = i in enabledIdx
             ui.container.visibility = if (enabled) View.VISIBLE else View.GONE
             ui.image.visibility = if (enabled) View.VISIBLE else View.GONE
-            // Clear any leftover LinearLayout margins from older builds.
             val lp = ui.container.layoutParams
             if (lp is ViewGroup.MarginLayoutParams) {
                 lp.setMargins(0, 0, 0, 0)
                 ui.container.layoutParams = lp
             }
         }
+        val visibleIds = enabledIdx.map { slotViewIds[it] }
+        val cs = ConstraintSet()
+        cs.clone(root)
+        val parent = ConstraintSet.PARENT_ID
+        val topG = R.id.guidelineCanonChooserTop
+        val midH = R.id.guidelineHorizontal
+        val midV = R.id.guidelineVertical
+        fun reset(id: Int) {
+            cs.clear(id, ConstraintSet.START)
+            cs.clear(id, ConstraintSet.END)
+            cs.clear(id, ConstraintSet.TOP)
+            cs.clear(id, ConstraintSet.BOTTOM)
+            cs.constrainWidth(id, ConstraintSet.MATCH_CONSTRAINT)
+            cs.constrainHeight(id, ConstraintSet.MATCH_CONSTRAINT)
+            cs.constrainDefaultWidth(id, ConstraintSet.MATCH_CONSTRAINT_SPREAD)
+            cs.constrainDefaultHeight(id, ConstraintSet.MATCH_CONSTRAINT_SPREAD)
+            cs.setHorizontalBias(id, 0.5f)
+            cs.setVerticalBias(id, 0.5f)
+        }
+        visibleIds.forEach { reset(it) }
+        when (visibleIds.size) {
+            1 -> {
+                val id = visibleIds[0]
+                cs.connect(id, ConstraintSet.START, parent, ConstraintSet.START)
+                cs.connect(id, ConstraintSet.END, parent, ConstraintSet.END)
+                cs.connect(id, ConstraintSet.TOP, topG, ConstraintSet.TOP)
+                cs.connect(id, ConstraintSet.BOTTOM, parent, ConstraintSet.BOTTOM)
+            }
+            2 -> {
+                val a = visibleIds[0]
+                val b = visibleIds[1]
+                cs.connect(a, ConstraintSet.START, parent, ConstraintSet.START)
+                cs.connect(a, ConstraintSet.END, midV, ConstraintSet.START)
+                cs.connect(a, ConstraintSet.TOP, topG, ConstraintSet.TOP)
+                cs.connect(a, ConstraintSet.BOTTOM, parent, ConstraintSet.BOTTOM)
+                cs.connect(b, ConstraintSet.START, midV, ConstraintSet.START)
+                cs.connect(b, ConstraintSet.END, parent, ConstraintSet.END)
+                cs.connect(b, ConstraintSet.TOP, topG, ConstraintSet.TOP)
+                cs.connect(b, ConstraintSet.BOTTOM, parent, ConstraintSet.BOTTOM)
+            }
+            3 -> {
+                val a = visibleIds[0]
+                val b = visibleIds[1]
+                val c = visibleIds[2]
+                cs.connect(a, ConstraintSet.START, parent, ConstraintSet.START)
+                cs.connect(a, ConstraintSet.END, midV, ConstraintSet.START)
+                cs.connect(a, ConstraintSet.TOP, topG, ConstraintSet.TOP)
+                cs.connect(a, ConstraintSet.BOTTOM, midH, ConstraintSet.TOP)
+                cs.connect(b, ConstraintSet.START, midV, ConstraintSet.START)
+                cs.connect(b, ConstraintSet.END, parent, ConstraintSet.END)
+                cs.connect(b, ConstraintSet.TOP, topG, ConstraintSet.TOP)
+                cs.connect(b, ConstraintSet.BOTTOM, midH, ConstraintSet.TOP)
+                cs.connect(c, ConstraintSet.START, parent, ConstraintSet.START)
+                cs.connect(c, ConstraintSet.END, parent, ConstraintSet.END)
+                cs.connect(c, ConstraintSet.TOP, midH, ConstraintSet.BOTTOM)
+                cs.connect(c, ConstraintSet.BOTTOM, parent, ConstraintSet.BOTTOM)
+                cs.constrainDefaultWidth(c, ConstraintSet.MATCH_CONSTRAINT_PERCENT)
+                cs.constrainPercentWidth(c, 0.5f)
+                cs.setHorizontalBias(c, 0.5f)
+            }
+            else -> {
+                val a = visibleIds[0]
+                val b = visibleIds.getOrNull(1)
+                val c = visibleIds.getOrNull(2)
+                val d = visibleIds.getOrNull(3)
+                cs.connect(a, ConstraintSet.START, parent, ConstraintSet.START)
+                cs.connect(a, ConstraintSet.END, midV, ConstraintSet.START)
+                cs.connect(a, ConstraintSet.TOP, topG, ConstraintSet.TOP)
+                cs.connect(a, ConstraintSet.BOTTOM, midH, ConstraintSet.TOP)
+                if (b != null) {
+                    cs.connect(b, ConstraintSet.START, midV, ConstraintSet.START)
+                    cs.connect(b, ConstraintSet.END, parent, ConstraintSet.END)
+                    cs.connect(b, ConstraintSet.TOP, topG, ConstraintSet.TOP)
+                    cs.connect(b, ConstraintSet.BOTTOM, midH, ConstraintSet.TOP)
+                }
+                if (c != null) {
+                    cs.connect(c, ConstraintSet.START, parent, ConstraintSet.START)
+                    cs.connect(c, ConstraintSet.END, midV, ConstraintSet.START)
+                    cs.connect(c, ConstraintSet.TOP, midH, ConstraintSet.BOTTOM)
+                    cs.connect(c, ConstraintSet.BOTTOM, parent, ConstraintSet.BOTTOM)
+                }
+                if (d != null) {
+                    cs.connect(d, ConstraintSet.START, midV, ConstraintSet.START)
+                    cs.connect(d, ConstraintSet.END, parent, ConstraintSet.END)
+                    cs.connect(d, ConstraintSet.TOP, midH, ConstraintSet.BOTTOM)
+                    cs.connect(d, ConstraintSet.BOTTOM, parent, ConstraintSet.BOTTOM)
+                }
+            }
+        }
+        cs.applyTo(root)
     }
 
     private fun wireCanonChooserSlotClickListeners() {
@@ -426,36 +610,17 @@ class PhotoModeSelectionActivity : AppCompatActivity() {
             shell.container.setOnClickListener {
                 if (!readCanonSelphyChooserSlotEnabled(i)) return@setOnClickListener
                 val id = readCanonSelphyChooserSlot(i)
-                CanonSelphyLayoutRegistry.entry(id)?.let { launchCanonSelphyBooth(it) }
+                if (isAdminChooser) {
+                    val name = CanonSelphyLayoutRegistry.chooserDisplayLabel(this, id)
+                    showCanonSelphyPreviewEditDialog(id, name)
+                    return@setOnClickListener
+                }
+                CanonSelphyLayoutRegistry.resolveEntry(this, id)?.let { launchCanonSelphyBooth(it) }
             }
         }
     }
 
     private fun canonPreviewPositionLayoutKey(templateId: Int) = "tid$templateId"
-
-    private fun launchCanonSelphyPreviewReposition(templateId: Int) {
-        lifecycleScope.launch {
-            val bitmap = resolveCanonSelphyChooserThumbnailBitmap(templateId)
-            if (bitmap == null) {
-                withContext(Dispatchers.Main) {
-                    Toast.makeText(
-                        this@PhotoModeSelectionActivity,
-                        "Could not load preview for repositioning.",
-                        Toast.LENGTH_SHORT,
-                    ).show()
-                }
-                return@launch
-            }
-            withContext(Dispatchers.Main) {
-                showRepositionImageDialogWithBitmap(
-                    bitmap,
-                    canonPreviewPositionLayoutKey(templateId),
-                    1,
-                    true,
-                )
-            }
-        }
-    }
 
     private fun refreshCanonSelphyChooserTiles() {
         rebuildCanonSelphyChooserGridTopology()
@@ -525,8 +690,11 @@ class PhotoModeSelectionActivity : AppCompatActivity() {
         return out
     }
 
-    /** Custom gallery path → default `assets/layout_*.png` → compositor wireframe. */
+    /** Raw template → custom gallery path → default `assets/layout_*.png` → compositor wireframe. */
     private suspend fun resolveCanonSelphyChooserThumbnailBitmap(templateId: Int): Bitmap? {
+        if (isCanonSelphyPreviewRaw(templateId)) {
+            return composeCanonSelphyChooserThumbnail(templateId)
+        }
         val prefsPath = layoutPreviewImagesPrefs.getString(canonSelphyPreviewPrefsKey(templateId), null)
         if (!prefsPath.isNullOrBlank() && File(prefsPath).exists()) {
             val decoded = withContext(Dispatchers.IO) {
@@ -546,10 +714,11 @@ class PhotoModeSelectionActivity : AppCompatActivity() {
         return composeCanonSelphyChooserThumbnail(templateId)
     }
 
-    /** Small wireframe thumbnail using compositor placeholders (no overlays). */
+    /** Live template thumbnail: page color, photo slots, and overlay layers. */
     private suspend fun composeCanonSelphyChooserThumbnail(templateId: Int): Bitmap? =
         withContext(Dispatchers.Default) {
-            val entry = CanonSelphyLayoutRegistry.entry(templateId) ?: return@withContext null
+            val appCtx = applicationContext
+            val entry = CanonSelphyLayoutRegistry.resolveEntry(appCtx, templateId) ?: return@withContext null
             val placeholder = Bitmap.createBitmap(112, 112, Bitmap.Config.ARGB_8888)
                 .apply {
                     Canvas(this).drawColor(android.graphics.Color.rgb(222, 222, 228))
@@ -558,15 +727,15 @@ class PhotoModeSelectionActivity : AppCompatActivity() {
                 val sources = List(entry.photoCount) { null as Bitmap? }
                 val portraitDual =
                     CanonSelphyLayoutRegistry.portraitPhonePreview(templateId) && templateId in 1..4
-                val appCtx = applicationContext
                 CanonSelphyTemplateCompositor.compose(
+                    appCtx,
                     templateId,
-                    dpi = 40,
+                    72,
                     sources,
                     placeholder,
                     { src, asp -> BitmapUtils.cropCenterToAspect(src, asp) },
                     portraitDualStripPreview = portraitDual,
-                    landscapeKChooserPreview = templateId == 11,
+                    landscapeKChooserPreview = false,
                     pageBackgroundColor = SelphyCustomTemplateStore.activeDesignBackgroundColor(appCtx, templateId),
                     beforeDrawPhotos = { c, pw, ph ->
                         SelphyCustomTemplateStore.drawOverlayLayers(
@@ -600,10 +769,10 @@ class PhotoModeSelectionActivity : AppCompatActivity() {
             scroll.findViewById<Switch>(R.id.switchCanonSelphySlot2),
             scroll.findViewById<Switch>(R.id.switchCanonSelphySlot3),
         )
-        val chooser = CanonSelphyLayoutRegistry.chooserEntriesByDisplayNumber
+        val chooser = CanonSelphyLayoutRegistry.chooserEntries(this)
         val spinLabels = chooser.map { e ->
-            val num = CanonSelphyLayoutRegistry.editorChooserDisplayNumber(e.id)
-            val row = "$num: ${e.subtitle.take(52)}"
+            val label = CanonSelphyLayoutRegistry.chooserDisplayLabel(this, e.id)
+            val row = "$label: ${e.subtitle.take(52)}"
             if (e.subtitle.length > 52) "$row…" else row
         }
         val adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, spinLabels).apply {
@@ -652,48 +821,31 @@ class PhotoModeSelectionActivity : AppCompatActivity() {
     }
 
     private fun launchCanonSelphyBooth(entry: CanonSelphyLayoutRegistry.Entry) {
+        if (CanonSelphyLayoutRegistry.isCustomLayoutId(entry.id) &&
+            SelphyCustomLayoutStore.photoCount(this, entry.id) < 1
+        ) {
+            Toast.makeText(this, R.string.selphy_editor_need_photo_slot, Toast.LENGTH_LONG).show()
+            return
+        }
         if (!entry.feasibleWithCurrentBooth) {
             Toast.makeText(this, entry.caveat, Toast.LENGTH_LONG).show()
         }
+        val count = CanonSelphyLayoutRegistry.photoCount(this, entry.id)
         val i = Intent(this, PhotoBoothActivity::class.java)
-        i.putExtra("photoMode", entry.photoCount)
+        i.putExtra("photoMode", count)
         i.putExtra("layoutMode", entry.boothLayoutMode)
         i.putExtra(EXTRA_CANON_SELPHY_LAYOUT_ID, entry.id)
-        startActivity(i)
+        startBoothAfterPayment(i)
     }
 
-    private fun showPrintOutputModePickerDialog() {
-        val current = readPrintOutputMode(prefs)
-        val options = arrayOf(
-            getString(R.string.print_output_receipt),
-            getString(R.string.print_output_canon_selphy)
-        )
-        val checkedItem =
-            if (current == PRINT_OUTPUT_CANON_SELPHY) 1 else 0
-        AlertDialog.Builder(this)
-            .setTitle(R.string.print_output_dialog_title)
-            .setSingleChoiceItems(options, checkedItem) { dialog, which ->
-                val mode =
-                    if (which == 1) PRINT_OUTPUT_CANON_SELPHY else PRINT_OUTPUT_RECEIPT
-                val changed = mode != current
-                prefs.edit().putString(KEY_PRINT_OUTPUT_MODE, mode).apply()
-                Toast.makeText(
-                    this,
-                    if (which == 1) {
-                        getString(R.string.print_output_toast_canon)
-                    } else {
-                        getString(R.string.print_output_toast_receipt)
-                    },
-                    Toast.LENGTH_SHORT
-                ).show()
-                dialog.dismiss()
-                if (changed) recreate()
-            }
-            .setNegativeButton("Cancel", null)
-            .show()
+    private fun startBoothAfterPayment(intent: Intent) {
+        if (PaymentQrStore.shouldPromptGuest(this)) {
+            QrPaymentActivity.start(this, intent)
+        } else {
+            startActivity(intent)
+        }
     }
 
-    
     private fun showLayoutCombinationDialog() {
         val combinations = arrayOf(
             "All Layouts",
@@ -739,12 +891,12 @@ class PhotoModeSelectionActivity : AppCompatActivity() {
                 val selectedCombination = combinationValues[which]
                 prefs.edit().putString(KEY_LAYOUT_COMBINATION, selectedCombination).apply()
                 layoutCombination = selectedCombination
-                
-                // Reload activity with new layout
+                ChooserBackgroundCache.preload(this)
                 val intent = Intent(this, PhotoModeSelectionActivity::class.java)
                 intent.putExtra(EXTRA_LAYOUT_COMBINATION, selectedCombination)
                 finish()
                 startActivity(intent)
+                overridePendingTransition(0, 0)
                 dialog.dismiss()
             }
             .setNegativeButton("Cancel", null)
@@ -759,7 +911,9 @@ class PhotoModeSelectionActivity : AppCompatActivity() {
         options.add("Default Image")
         actions.add {
             prefs.edit().remove(KEY_CHOOSELAYOUT_BG).apply()
-            loadBackground()
+            ChooserBackgroundCache.invalidate()
+            ChooserBackgroundCache.preload(this)
+            ChooserBackgroundCache.applyToWindowAndView(this, rootLayout)
             Toast.makeText(this, "Background set to default", Toast.LENGTH_SHORT).show()
         }
         
@@ -786,6 +940,7 @@ class PhotoModeSelectionActivity : AppCompatActivity() {
             }
             withContext(Dispatchers.Main) {
                 if (bitmap != null) {
+                    ChooserBackgroundCache.remember(imagePath, bitmap)
                     rootLayout.background = android.graphics.drawable.BitmapDrawable(resources, bitmap)
                     prefs.edit().putString(KEY_CHOOSELAYOUT_BG, imagePath).apply()
                     Toast.makeText(this@PhotoModeSelectionActivity, "Background updated", Toast.LENGTH_SHORT).show()
@@ -1383,7 +1538,7 @@ class PhotoModeSelectionActivity : AppCompatActivity() {
     }
     
     private fun showChooseLayoutImagesDialog() {
-        if (isCanonSelphyPrintMode(prefs)) {
+        if (usingPhotoChooser) {
             showCanonSelphyPreviewImagesDialog()
             return
         }
@@ -1409,14 +1564,23 @@ class PhotoModeSelectionActivity : AppCompatActivity() {
 
     private fun canonSelphyPreviewPrefsKey(layoutId: Int): String = "canon_selphy_preview_$layoutId"
 
+    private fun canonSelphyPreviewRawPrefsKey(layoutId: Int): String = "canon_selphy_preview_raw_$layoutId"
+
+    private fun isCanonSelphyPreviewRaw(layoutId: Int): Boolean =
+        layoutPreviewImagesPrefs.getBoolean(canonSelphyPreviewRawPrefsKey(layoutId), false)
+
+    private fun setCanonSelphyPreviewRaw(layoutId: Int, raw: Boolean) {
+        layoutPreviewImagesPrefs.edit().putBoolean(canonSelphyPreviewRawPrefsKey(layoutId), raw).apply()
+    }
+
     /** Default asset files in `assets/` (replace with your artwork). */
     private fun canonSelphyDefaultPreviewAssetFile(layoutId: Int): String? =
         CanonSelphyLayoutRegistry.chooserDefaultPreviewAssetFile(layoutId)
 
     private fun showCanonSelphyPreviewImagesDialog() {
-        val entries = CanonSelphyLayoutRegistry.chooserEntriesByDisplayNumber
+        val entries = CanonSelphyLayoutRegistry.selectedChooserEntries(this)
         val ids = entries.map { it.id }
-        val labels = entries.map { CanonSelphyLayoutRegistry.chooserDisplayLabel(it.id) }
+        val labels = entries.map { CanonSelphyLayoutRegistry.chooserDisplayLabel(this, it.id) }
         AlertDialog.Builder(this)
             .setTitle(R.string.canon_selphy_preview_images_title)
             .setItems(labels.toTypedArray()) { _, which ->
@@ -1425,6 +1589,9 @@ class PhotoModeSelectionActivity : AppCompatActivity() {
             }
             .setPositiveButton(R.string.canon_selphy_preview_use_all_defaults) { _, _ ->
                 useDefaultAllCanonSelphyPreviewImages()
+            }
+            .setNeutralButton(R.string.canon_selphy_preview_use_all_raw) { _, _ ->
+                useRawAllCanonSelphyPreviewImages()
             }
             .setNegativeButton("Cancel", null)
             .show()
@@ -1448,9 +1615,15 @@ class PhotoModeSelectionActivity : AppCompatActivity() {
             useDefaultCanonSelphyPreviewImage(layoutId)
         }
 
-        options.add("Reposition")
+        options.add(
+            if (isCanonSelphyPreviewRaw(layoutId)) {
+                getString(R.string.canon_selphy_preview_raw_on)
+            } else {
+                getString(R.string.canon_selphy_preview_raw)
+            },
+        )
         actions.add {
-            launchCanonSelphyPreviewReposition(layoutId)
+            useRawCanonSelphyPreviewImage(layoutId)
         }
 
         if (existingPath != null && File(existingPath).exists()) {
@@ -1475,8 +1648,9 @@ class PhotoModeSelectionActivity : AppCompatActivity() {
 
     private fun useDefaultAllCanonSelphyPreviewImages() {
         val ed = layoutPreviewImagesPrefs.edit()
-        for (id in CanonSelphyLayoutRegistry.chooserEntriesByDisplayNumber.map { it.id }) {
+        for (id in CanonSelphyLayoutRegistry.selectedChooserEntries(this).map { it.id }) {
             ed.remove(canonSelphyPreviewPrefsKey(id))
+            ed.putBoolean(canonSelphyPreviewRawPrefsKey(id), false)
         }
         ed.apply()
         if (findViewById<View?>(R.id.canonSelphyGrid) != null) {
@@ -1485,9 +1659,30 @@ class PhotoModeSelectionActivity : AppCompatActivity() {
         Toast.makeText(this, R.string.canon_selphy_preview_all_defaults, Toast.LENGTH_SHORT).show()
     }
 
+    private fun useRawAllCanonSelphyPreviewImages() {
+        val ed = layoutPreviewImagesPrefs.edit()
+        for (id in CanonSelphyLayoutRegistry.selectedChooserEntries(this).map { it.id }) {
+            ed.putBoolean(canonSelphyPreviewRawPrefsKey(id), true)
+        }
+        ed.apply()
+        if (findViewById<View?>(R.id.canonSelphyGrid) != null) {
+            refreshCanonSelphyChooserTiles()
+        }
+        Toast.makeText(this, R.string.canon_selphy_preview_all_raw, Toast.LENGTH_SHORT).show()
+    }
+
     private fun useDefaultCanonSelphyPreviewImage(layoutId: Int) {
+        setCanonSelphyPreviewRaw(layoutId, false)
         clearCanonSelphyPreviewStoredPath(layoutId)
         Toast.makeText(this, R.string.canon_selphy_preview_default_restored, Toast.LENGTH_SHORT).show()
+    }
+
+    private fun useRawCanonSelphyPreviewImage(layoutId: Int) {
+        setCanonSelphyPreviewRaw(layoutId, true)
+        if (findViewById<View?>(R.id.canonSelphyGrid) != null) {
+            refreshCanonSelphyChooserTiles()
+        }
+        Toast.makeText(this, R.string.canon_selphy_preview_raw_enabled, Toast.LENGTH_SHORT).show()
     }
 
     private fun removeCanonSelphyPreviewImage(layoutId: Int) {
@@ -1666,6 +1861,9 @@ class PhotoModeSelectionActivity : AppCompatActivity() {
                 "twinstrip" -> KEY_TWINSTRIP_PREVIEW
                 else -> if (layoutKey.startsWith("selphy_")) {
                     val id = layoutKey.removePrefix("selphy_").toIntOrNull() ?: return null
+                    layoutPreviewImagesPrefs.edit()
+                        .putBoolean(canonSelphyPreviewRawPrefsKey(id), false)
+                        .apply()
                     canonSelphyPreviewPrefsKey(id)
                 } else {
                     return null
@@ -1945,7 +2143,7 @@ class PhotoModeSelectionActivity : AppCompatActivity() {
                 val layoutName = when {
                     canonPreviewPositionLayoutKeyRegex.matches(layoutKey) -> {
                         val tid = layoutKey.removePrefix("tid").toIntOrNull()
-                        tid?.let { CanonSelphyLayoutRegistry.chooserDisplayLabel(it) }
+                        tid?.let { CanonSelphyLayoutRegistry.chooserDisplayLabel(this@PhotoModeSelectionActivity, it) }
                             ?: layoutKey
                     }
                     layoutKey == "single" -> "Solo"
@@ -2001,7 +2199,7 @@ class PhotoModeSelectionActivity : AppCompatActivity() {
             val layoutName = when {
                 canonPreviewPositionLayoutKeyRegex.matches(layoutKey) -> {
                     val tid = layoutKey.removePrefix("tid").toIntOrNull()
-                    tid?.let { CanonSelphyLayoutRegistry.chooserDisplayLabel(it) }
+                    tid?.let { CanonSelphyLayoutRegistry.chooserDisplayLabel(this@PhotoModeSelectionActivity, it) }
                         ?: layoutKey
                 }
                 layoutKey == "single" -> "Solo"

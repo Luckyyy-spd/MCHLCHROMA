@@ -10,6 +10,7 @@ import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.*
+import com.google.firebase.storage.StorageMetadata
 import com.google.firebase.storage.UploadTask
 
 class FirebaseStorageHelper {
@@ -180,7 +181,13 @@ class FirebaseStorageHelper {
                 
                 // Upload the video with progress tracking
                 Log.d("FirebaseStorageHelper", "Starting upload to: $filePath")
-                val uploadTask = videoRef.putBytes(fileBytes)
+                val contentType = when {
+                    finalFileName.endsWith(".gif", ignoreCase = true) -> "image/gif"
+                    finalFileName.endsWith(".mp4", ignoreCase = true) -> "video/mp4"
+                    else -> "application/octet-stream"
+                }
+                val metadata = StorageMetadata.Builder().setContentType(contentType).build()
+                val uploadTask = videoRef.putBytes(fileBytes, metadata)
                 
                 // Add progress listener if callback provided
                 progressCallback?.let { callback ->

@@ -189,7 +189,9 @@ class ImageUploadManager(
         timestamp: Long
     ): String? {
         val createdSeconds = timestamp / 1000
-        val htmlContent = DownloadPageGenerator.createDownloadPageHTML(coloredUrl, bwUrl, logoUrl, createdSeconds)
+        val htmlContent = DownloadPageGenerator.createDownloadPageHTML(
+            coloredUrl, bwUrl, logoUrl, createdSeconds
+        )
         return try {
             firebaseHelper.uploadHTML(htmlContent, fileName = "${baseName}_downloads.html")
         } catch (e: Exception) {

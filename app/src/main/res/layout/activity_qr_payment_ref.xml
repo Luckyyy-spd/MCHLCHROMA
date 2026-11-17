@@ -1,0 +1,180 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@android:color/black">
+
+    <ImageView
+        android:id="@+id/paymentRefBackgroundImage"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:contentDescription="@string/payment_ref_title"
+        android:scaleType="centerCrop"
+        android:src="@drawable/referencebg" />
+
+    <ScrollView
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:fillViewport="true">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_horizontal"
+            android:orientation="vertical"
+            android:paddingStart="24dp"
+            android:paddingTop="126dp"
+            android:paddingEnd="24dp"
+            android:paddingBottom="24dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:background="@android:color/transparent"
+                android:orientation="vertical"
+                android:padding="20dp">
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginBottom="8dp"
+                    android:alpha="0"
+                    android:gravity="center"
+                    android:text="@string/payment_ref_title"
+                    android:textColor="#000000"
+                    android:textSize="28sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginBottom="24dp"
+                    android:alpha="0"
+                    android:gravity="center"
+                    android:text="@string/payment_ref_hint"
+                    android:textColor="#666666"
+                    android:textSize="16sp" />
+
+                <TextView
+                    android:id="@+id/refInput"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginBottom="12dp"
+                    android:background="@drawable/voucher_code_field_bg"
+                    android:gravity="center"
+                    android:hint="----"
+                    android:letterSpacing="0.25"
+                    android:minHeight="72dp"
+                    android:padding="16dp"
+                    android:textColor="#FFFFFF"
+                    android:textColorHint="#DDDDDD"
+                    android:textSize="36sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginBottom="16dp"
+                    android:alpha="0"
+                    android:gravity="center"
+                    android:minHeight="24dp"
+                    android:text=""
+                    android:textColor="#D32F2F"
+                    android:textSize="14sp" />
+
+                <GridLayout
+                    android:id="@+id/keypad"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginBottom="16dp"
+                    android:alignmentMode="alignBounds"
+                    android:columnCount="3"
+                    android:rowCount="4"
+                    android:useDefaultMargins="true">
+
+                    <Button android:id="@+id/key1" android:layout_width="0dp" android:layout_height="72dp" android:layout_columnWeight="1" android:background="@drawable/rounded_button_green" android:text="1" android:textColor="#FFFFFF" android:textSize="28sp" />
+                    <Button android:id="@+id/key2" android:layout_width="0dp" android:layout_height="72dp" android:layout_columnWeight="1" android:background="@drawable/rounded_button_green" android:text="2" android:textColor="#FFFFFF" android:textSize="28sp" />
+                    <Button android:id="@+id/key3" android:layout_width="0dp" android:layout_height="72dp" android:layout_columnWeight="1" android:background="@drawable/rounded_button_green" android:text="3" android:textColor="#FFFFFF" android:textSize="28sp" />
+                    <Button android:id="@+id/key4" android:layout_width="0dp" android:layout_height="72dp" android:layout_columnWeight="1" android:background="@drawable/rounded_button_green" android:text="4" android:textColor="#FFFFFF" android:textSize="28sp" />
+                    <Button android:id="@+id/key5" android:layout_width="0dp" android:layout_height="72dp" android:layout_columnWeight="1" android:background="@drawable/rounded_button_green" android:text="5" android:textColor="#FFFFFF" android:textSize="28sp" />
+                    <Button android:id="@+id/key6" android:layout_width="0dp" android:layout_height="72dp" android:layout_columnWeight="1" android:background="@drawable/rounded_button_green" android:text="6" android:textColor="#FFFFFF" android:textSize="28sp" />
+                    <Button android:id="@+id/key7" android:layout_width="0dp" android:layout_height="72dp" android:layout_columnWeight="1" android:background="@drawable/rounded_button_green" android:text="7" android:textColor="#FFFFFF" android:textSize="28sp" />
+                    <Button android:id="@+id/key8" android:layout_width="0dp" android:layout_height="72dp" android:layout_columnWeight="1" android:background="@drawable/rounded_button_green" android:text="8" android:textColor="#FFFFFF" android:textSize="28sp" />
+                    <Button android:id="@+id/key9" android:layout_width="0dp" android:layout_height="72dp" android:layout_columnWeight="1" android:background="@drawable/rounded_button_green" android:text="9" android:textColor="#FFFFFF" android:textSize="28sp" />
+                    <Button android:id="@+id/keyClear" android:layout_width="0dp" android:layout_height="72dp" android:layout_columnWeight="1" android:background="@drawable/rounded_button_green" android:text="C" android:textColor="#FFFFFF" android:textSize="24sp" />
+                    <Button android:id="@+id/key0" android:layout_width="0dp" android:layout_height="72dp" android:layout_columnWeight="1" android:background="@drawable/rounded_button_green" android:text="0" android:textColor="#FFFFFF" android:textSize="28sp" />
+                    <Button android:id="@+id/keyBackspace" android:layout_width="0dp" android:layout_height="72dp" android:layout_columnWeight="1" android:background="@drawable/rounded_button_green" android:text="⌫" android:textColor="#FFFFFF" android:textSize="24sp" />
+                </GridLayout>
+
+                <Button
+                    android:id="@+id/submitButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:background="@drawable/rounded_button_green"
+                    android:padding="16dp"
+                    android:text="@string/payment_ref_continue"
+                    android:textColor="#FFFFFF"
+                    android:textSize="20sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+        </LinearLayout>
+    </ScrollView>
+
+    <LinearLayout
+        android:id="@+id/verifyOverlay"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="#CC000000"
+        android:clickable="true"
+        android:focusable="true"
+        android:gravity="center"
+        android:orientation="vertical"
+        android:visibility="gone">
+
+        <ProgressBar
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:indeterminate="true" />
+
+        <TextView
+            android:id="@+id/verifyStatusText"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:text="@string/payment_ref_verifying"
+            android:textColor="#FFFFFF"
+            android:textSize="20sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
+    <ImageButton
+        android:id="@+id/backButton"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
+        android:layout_gravity="top|start"
+        android:layout_marginStart="8dp"
+        android:layout_marginTop="8dp"
+        android:alpha="0"
+        android:background="@android:color/transparent"
+        android:contentDescription="@string/selphy_editor_back"
+        android:elevation="100dp"
+        android:padding="8dp"
+        android:src="@android:drawable/ic_menu_revert"
+        android:translationZ="100dp" />
+
+    <ImageButton
+        android:id="@+id/menuButton"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
+        android:layout_gravity="top|end"
+        android:layout_marginTop="8dp"
+        android:layout_marginEnd="8dp"
+        android:alpha="0"
+        android:background="@android:color/transparent"
+        android:contentDescription="Menu"
+        android:elevation="100dp"
+        android:padding="8dp"
+        android:src="@android:drawable/ic_menu_more"
+        android:translationZ="100dp" />
+
+</FrameLayout>

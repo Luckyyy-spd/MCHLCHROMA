@@ -5,7 +5,7 @@
     android:background="@android:color/transparent"
     android:clickable="true"
     android:focusable="true"
-    android:padding="0dp">
+    android:padding="6dp">
 
     <ImageView
         android:id="@+id/templateThumb"
@@ -15,6 +15,7 @@
         android:background="@android:color/transparent"
         android:clickable="false"
         android:contentDescription="@string/selphy_template_thumb_content_desc"
+        android:cropToPadding="true"
         android:duplicateParentState="false"
         android:focusable="false"
         android:scaleType="fitCenter" />

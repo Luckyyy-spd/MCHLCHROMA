@@ -1,7 +1,10 @@
 package com.photobooth.app
 
+import android.content.Context
+
 /**
- * Canon Selphy **4R** layouts **A–L** (ids **1–12**). Composition: [CanonSelphyTemplateCompositor].
+ * Canon Selphy **4R** layouts **A–L** (ids **1–12**) plus user-created layouts (**101+**).
+ * Composition: [CanonSelphyTemplateCompositor].
  * Intent extra: [PhotoModeSelectionActivity.EXTRA_CANON_SELPHY_LAYOUT_ID].
  */
 object CanonSelphyLayoutRegistry {
@@ -20,6 +23,11 @@ object CanonSelphyLayoutRegistry {
 
     const val BOOTH_SELPHY6 = "selphy6"
     const val BOOTH_SELPHY8 = "selphy8"
+    const val CUSTOM_LAYOUT_ID_MIN = SelphyCustomLayoutStore.ID_MIN
+
+    fun isBuiltInLayoutId(id: Int): Boolean = id in 1..12
+    fun isCustomLayoutId(id: Int): Boolean = id >= CUSTOM_LAYOUT_ID_MIN
+    fun isSelphyLayoutId(id: Int): Boolean = isBuiltInLayoutId(id) || isCustomLayoutId(id)
 
     val entries: List<Entry> = listOf(
         Entry(1, "A", "Layout 1", "3 poses · mirrored on both strips", 3, BOOTH_SELPHY6, "4R landscape", true, ""),
@@ -38,8 +46,23 @@ object CanonSelphyLayoutRegistry {
 
     fun entry(id: Int): Entry? = entries.find { it.id == id }
 
+    fun resolveEntry(ctx: Context, id: Int): Entry? =
+        entry(id) ?: SelphyCustomLayoutStore.asEntry(ctx, id)
+
     fun boothMapping(id: Int): Entry =
         entry(id) ?: entries.last()
+
+    fun photoCount(ctx: Context, id: Int): Int =
+        if (isCustomLayoutId(id)) SelphyCustomLayoutStore.photoCount(ctx, id)
+        else boothMapping(id).photoCount
+
+    fun chooserEntries(ctx: Context): List<Entry> =
+        chooserEntriesByDisplayNumber +
+            SelphyCustomLayoutStore.list(ctx).mapNotNull { SelphyCustomLayoutStore.asEntry(ctx, it.id) }
+
+    /** Guest Choose layout tiles — at most [SelphyCustomLayoutStore.MAX_ON_CHOOSER]. */
+    fun selectedChooserEntries(ctx: Context): List<Entry> =
+        SelphyCustomLayoutStore.selectedLayoutIds(ctx).mapNotNull { resolveEntry(ctx, it) }
 
     /**
      * Layouts allowed on the Choose layout showcase grid + template-editor picker (A,C,K,H only).
@@ -56,8 +79,16 @@ object CanonSelphyLayoutRegistry {
 
     fun isChooserSelectableLayout(id: Int): Boolean = id in chooserVisibleLayoutIds
 
+    fun isChooserSelectableLayout(ctx: Context, id: Int): Boolean =
+        id in chooserVisibleLayoutIds || SelphyCustomLayoutStore.contains(ctx, id)
+
     fun coerceToChooserLayoutId(id: Int): Int =
         id.takeIf { isChooserSelectableLayout(it) } ?: chooserEntries.firstOrNull()?.id ?: 1
+
+    fun coerceToChooserLayoutId(ctx: Context, id: Int): Int {
+        if (SelphyCustomLayoutStore.contains(ctx, id)) return id
+        return coerceToChooserLayoutId(id)
+    }
 
     /** Template-editor spinner label: A→1, C→2, K→3, H→4. */
     fun editorChooserDisplayNumber(id: Int): Int = when (id) {
@@ -71,6 +102,9 @@ object CanonSelphyLayoutRegistry {
     fun chooserDisplayLabel(id: Int): String =
         entry(id)?.let { "Layout ${editorChooserDisplayNumber(id)}" } ?: "Layout $id"
 
+    fun chooserDisplayLabel(ctx: Context, id: Int): String =
+        SelphyCustomLayoutStore.find(ctx, id)?.name ?: chooserDisplayLabel(id)
+
     /** Default preview thumbnail in `drawable/` or `assets/` for chooser-visible layouts. */
     fun chooserDefaultPreviewAssetFile(id: Int): String? = when (id) {
         1 -> "layout_1.png"
@@ -81,11 +115,12 @@ object CanonSelphyLayoutRegistry {
     }
 
     /** Used for preview screens; A–D dual strip + K/H portrait phone layout. */
-    fun portraitPhonePreview(id: Int): Boolean = id in 1..4 || id == 11 || id == 8
+    fun portraitPhonePreview(id: Int): Boolean =
+        id in 1..4 || id == 11 || id == 8 || isCustomLayoutId(id)
 
     /** Portrait-shaped **page** in the template editor (4×6 preview) for **A–D**, **H**, **K**; activity stays landscape. */
     fun portraitEditorCanvas(id: Int): Boolean = portraitPhonePreview(id)
 
     /** Physical **4×6″ portrait** print (**A–D**, **H**, **K**); other Selphy layouts are 6×4″ landscape. */
-    fun portraitPaper(id: Int): Boolean = id in 1..4 || id == 8 || id == 11
+    fun portraitPaper(id: Int): Boolean = id in 1..4 || id == 8 || id == 11 || isCustomLayoutId(id)
 }

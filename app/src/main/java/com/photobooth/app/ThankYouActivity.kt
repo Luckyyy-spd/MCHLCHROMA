@@ -75,16 +75,12 @@ class ThankYouActivity : AppCompatActivity() {
     }
 
     private fun showBackgroundMenu() {
-        val options = arrayOf(
-            "Edit Thank You Background",
-            "Default Thank you Background"
-        )
         AlertDialog.Builder(this)
-            .setTitle("Thank You Screen")
-            .setItems(options) { _, which ->
+            .setTitle("Change Background")
+            .setItems(arrayOf("Default Image", "Choose from Gallery")) { _, which ->
                 when (which) {
-                    0 -> openGallery()
-                    1 -> resetDefaultBackground()
+                    0 -> resetDefaultBackground()
+                    1 -> openGallery()
                 }
             }
             .setNegativeButton("Cancel", null)

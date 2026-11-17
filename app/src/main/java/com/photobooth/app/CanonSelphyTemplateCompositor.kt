@@ -1,11 +1,10 @@
 package com.photobooth.app
 
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
-import android.graphics.DashPathEffect
-import android.graphics.Paint
-import android.graphics.Path
 import android.graphics.Rect
+import android.graphics.RectF
 import kotlin.math.roundToInt
 
 /**
@@ -15,7 +14,7 @@ import kotlin.math.roundToInt
  *
  * **Dual-strip** layouts (A–D): each captures 3 or 4 poses (one strip); the same poses are drawn again on the other strip.
  * A/B differ by strip spacing; C/D differ by strip spacing (looser vs compact on the print).
- * A–D final output includes a **vertical dashed cut guide** at page center for splitting the two strips.
+ * A–D can include a print-only **Guideline** overlay (editable in the template editor).
  *
  * Slot geometry is shared with the capture screen via [CanonSelphyGeometry].
  */
@@ -43,36 +42,18 @@ object CanonSelphyTemplateCompositor {
     }
 
     fun pageDimensionsPx(templateId: Int, dpi: Int): Pair<Int, Int> {
-        val w4 = (4f * dpi).roundToInt()
-        val h6 = (6f * dpi).roundToInt()
-        // Canon 4R sheet is physically 4"×6" portrait for A–D, H, and K.
-        // (Earlier we treated A–D as landscape 6"×4", which can make the print appear compact.)
-        return if (templateId in 1..4 || templateId == 8 || templateId == 11) w4 to h6 else h6 to w4
+        val wShort = ((100f * dpi) / 25.4f).roundToInt()
+        val hLong = ((148f * dpi) / 25.4f).roundToInt()
+        // SELPHY CP1500 postcard in the print dialog is Hagaki (100 × 148 mm).
+        return if (isPortraitPage(templateId)) wShort to hLong else hLong to wShort
     }
 
-    fun isPortraitPage(templateId: Int): Boolean = templateId in 1..4 || templateId == 8 || templateId == 11
-    fun isLandscapePage(templateId: Int): Boolean = templateId in 1..12 && !isPortraitPage(templateId)
+    fun isPortraitPage(templateId: Int): Boolean =
+        templateId in 1..4 || templateId == 8 || templateId == 11 ||
+            CanonSelphyLayoutRegistry.isCustomLayoutId(templateId)
 
-    /**
-     * Vertical dashed line at horizontal center — matches dual-strip gutter for A–D (cut in half for 2×6).
-     */
-    private fun drawDualStripCenterCutGuide(canvas: Canvas, pw: Int, ph: Int) {
-        val cx = pw / 2f
-        val dashPx = (pw.coerceAtLeast(ph) / 120f).coerceIn(6f, 24f)
-        val gapPx = dashPx * 0.65f
-        val stroke = (pw.coerceAtLeast(ph) / 500f).coerceIn(1.5f, 6f)
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = android.graphics.Color.argb(210, 55, 55, 55)
-            style = Paint.Style.STROKE
-            strokeWidth = stroke
-            pathEffect = DashPathEffect(floatArrayOf(dashPx, gapPx), 0f)
-        }
-        val path = Path().apply {
-            moveTo(cx, 0f)
-            lineTo(cx, ph.toFloat())
-        }
-        canvas.drawPath(path, paint)
-    }
+    fun isLandscapePage(templateId: Int): Boolean =
+        CanonSelphyLayoutRegistry.isBuiltInLayoutId(templateId) && !isPortraitPage(templateId)
 
     fun compose(
         templateId: Int,
@@ -85,10 +66,12 @@ object CanonSelphyTemplateCompositor {
         mirrorPhotosHorizontally: Boolean = false,
         pageBackgroundColor: Int = android.graphics.Color.BLACK,
         beforeDrawPhotos: ((Canvas, Int, Int) -> Unit)? = null,
-        afterDrawPhotos: ((Canvas, Int, Int) -> Unit)? = null
+        afterDrawPhotos: ((Canvas, Int, Int) -> Unit)? = null,
+        photoNormRects: List<RectF>? = null,
+        photoSourceIndices: IntArray? = null,
     ): Bitmap {
-        val w4 = (4f * dpi).roundToInt()
-        val h6 = (6f * dpi).roundToInt()
+        val w4 = ((100f * dpi) / 25.4f).roundToInt()
+        val h6 = ((148f * dpi) / 25.4f).roundToInt()
         val landscapeKChooser = landscapeKChooserPreview && templateId == 11
         val (pw, ph) = when {
             portraitDualStripPreview && templateId in 1..4 -> w4 to h6
@@ -123,28 +106,55 @@ object CanonSelphyTemplateCompositor {
             if (fitted !== b) fitted.recycle()
         }
 
-        val normRects =
-            if (portraitDualStripPreview && templateId in 1..4) {
+        val rawRects = when {
+            photoNormRects != null -> photoNormRects
+            portraitDualStripPreview && templateId in 1..4 ->
                 CanonSelphyGeometry.normalizedRectsPortraitDualStripPreview(templateId)
-            } else if (landscapeKChooser) {
-                CanonSelphyGeometry.normalizedRectsLandscapeKChooserPreview()
-            } else {
-                CanonSelphyGeometry.normalizedRectsPrintOrder(templateId)
-            }
-        val permuted = permutedSourcesForCompose(templateId, sources)
+            landscapeKChooser -> CanonSelphyGeometry.normalizedRectsLandscapeKChooserPreview()
+            else -> CanonSelphyGeometry.normalizedRectsPrintOrder(templateId)
+        }
+        val normRects = rawRects
+        val permuted = if (photoNormRects != null) sources else permutedSourcesForCompose(templateId, sources)
 
         for (j in normRects.indices) {
             val r = normRects[j]
             val rect = CanonSelphyGeometry.rectNormToPixels(r, pw, ph)
-            drawPhoto(rect, bmp(permuted, j), mirrorHorizontally = mirrorPhotosHorizontally)
+            val srcIndex = photoSourceIndices?.getOrNull(j) ?: j
+            drawPhoto(rect, bmp(permuted, srcIndex), mirrorHorizontally = mirrorPhotosHorizontally)
         }
 
         afterDrawPhotos?.invoke(canvas, pw, ph)
 
-        if (templateId in 1..4) {
-            drawDualStripCenterCutGuide(canvas, pw, ph)
-        }
-
         return out
     }
+
+    fun compose(
+        context: Context,
+        templateId: Int,
+        dpi: Int,
+        sources: List<Bitmap?>,
+        fallback: Bitmap,
+        cropCenterToAspect: (Bitmap, Float) -> Bitmap,
+        portraitDualStripPreview: Boolean = false,
+        landscapeKChooserPreview: Boolean = false,
+        mirrorPhotosHorizontally: Boolean = false,
+        pageBackgroundColor: Int = android.graphics.Color.BLACK,
+        beforeDrawPhotos: ((Canvas, Int, Int) -> Unit)? = null,
+        afterDrawPhotos: ((Canvas, Int, Int) -> Unit)? = null,
+        designId: String? = null,
+    ): Bitmap = compose(
+        templateId,
+        dpi,
+        sources,
+        fallback,
+        cropCenterToAspect,
+        portraitDualStripPreview,
+        landscapeKChooserPreview,
+        mirrorPhotosHorizontally,
+        pageBackgroundColor,
+        beforeDrawPhotos,
+        afterDrawPhotos,
+        photoNormRects = SelphyCustomLayoutStore.photoNormRectsOrNull(context, templateId, designId),
+        photoSourceIndices = SelphyCustomLayoutStore.photoSourceIndicesOrNull(context, templateId, designId),
+    )
 }

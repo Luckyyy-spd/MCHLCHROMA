@@ -113,16 +113,12 @@ class VoucherEntryActivity : AppCompatActivity() {
     }
 
     private fun showBackgroundMenu() {
-        val options = arrayOf(
-            "Edit Voucher Entry Background",
-            "Default Voucher Entry Background"
-        )
         AlertDialog.Builder(this)
-            .setTitle("Options")
-            .setItems(options) { _, which ->
+            .setTitle("Change Background")
+            .setItems(arrayOf("Default Image", "Choose from Gallery")) { _, which ->
                 when (which) {
-                    0 -> openGallery()
-                    1 -> resetDefaultBackground()
+                    0 -> resetDefaultBackground()
+                    1 -> openGallery()
                 }
             }
             .setNegativeButton("Cancel", null)
@@ -187,9 +183,6 @@ class VoucherEntryActivity : AppCompatActivity() {
         entered.append(digit)
         refreshDisplay()
         errorText.text = ""
-        if (entered.length == 6) {
-            submitCode()
-        }
     }
 
     private fun refreshDisplay() {
@@ -221,7 +214,14 @@ class VoucherEntryActivity : AppCompatActivity() {
         }
         if (VoucherManager.redeemIfValid(this, code)) {
             Toast.makeText(this, "Voucher accepted", Toast.LENGTH_SHORT).show()
-            startActivity(Intent(this, PhotoModeSelectionActivity::class.java))
+            @Suppress("DEPRECATION")
+            val boothIntent = intent.getParcelableExtra<Intent>(PaymentQrStore.EXTRA_BOOTH_INTENT)
+            if (boothIntent != null) {
+                startActivity(boothIntent)
+                setResult(RESULT_OK)
+            } else {
+                PhotoModeSelectionActivity.startGuestFlow(this)
+            }
             finish()
         } else {
             showInvalidOnField()

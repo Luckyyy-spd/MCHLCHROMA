@@ -79,7 +79,9 @@ class DefaultBackgroundEditorActivity : AppCompatActivity() {
             Legacy(EditedDefaultBackgrounds.FILTER, "BackgroundPrefs", "filter_bg_path"),
             Legacy(EditedDefaultBackgrounds.TEMPLATE, "BackgroundPrefs", "template_bg_path"),
             Legacy(EditedDefaultBackgrounds.THANK_YOU, "ThankYouScreenPrefs", "thank_you_bg_path"),
-            Legacy(EditedDefaultBackgrounds.VOUCHER, "VoucherEntryPrefs", "voucher_entry_bg_path")
+            Legacy(EditedDefaultBackgrounds.VOUCHER, "VoucherEntryPrefs", "voucher_entry_bg_path"),
+            Legacy(EditedDefaultBackgrounds.PAYMENT, "QrPaymentPrefs", "qr_payment_bg_path"),
+            Legacy(EditedDefaultBackgrounds.PAYMENT_REF, "QrPaymentRefPrefs", "qr_payment_ref_bg_path"),
         )
         legacies.forEach { legacy ->
             if (EditedDefaultBackgrounds.getPath(this, legacy.pageId) != null) return@forEach
@@ -96,6 +98,7 @@ class DefaultBackgroundEditorActivity : AppCompatActivity() {
     private fun buildPages(): List<BgPage> {
         val all = listOf(
             BgPage(EditedDefaultBackgrounds.HOME, "Home", "splash_home", R.drawable.splash_home),
+            BgPage(EditedDefaultBackgrounds.MODE_CHOOSER, "Mode Chooser", "mode_chooser", R.drawable.mode_chooser),
             BgPage(EditedDefaultBackgrounds.CHOOSE_LAYOUT, "Choose Layout (Receipt)", "bg_chooselayout", R.drawable.bg_chooselayout),
             BgPage(EditedDefaultBackgrounds.CHOOSE_LAYOUT_4R, "Choose Layout (4R)", "bg_chooselayout", R.drawable.bg_chooselayout),
             BgPage(EditedDefaultBackgrounds.TAKEPHOTO_SOLO, "Take Photo — Solo", "bg_takephoto_solo", R.drawable.bg_takephoto_solo),
@@ -112,6 +115,8 @@ class DefaultBackgroundEditorActivity : AppCompatActivity() {
             BgPage(EditedDefaultBackgrounds.TEMPLATE, "4R Template", "bg_template", R.drawable.bg_template),
             BgPage(EditedDefaultBackgrounds.THANK_YOU, "Thank You", "bg_thankyou", R.drawable.bg_thankyou),
             BgPage(EditedDefaultBackgrounds.VOUCHER, "Voucher Entry", "bg_voucher", R.drawable.bg_voucher),
+            BgPage(EditedDefaultBackgrounds.PAYMENT, "QR Payment", "paymentbg", R.drawable.paymentbg),
+            BgPage(EditedDefaultBackgrounds.PAYMENT_REF, "Payment Reference", "referencebg", R.drawable.referencebg),
         )
         val bgPrefs = getSharedPreferences("BackgroundPrefs", MODE_PRIVATE)
         val selphy = PhotoModeSelectionActivity.isCanonSelphyPrintMode(bgPrefs)

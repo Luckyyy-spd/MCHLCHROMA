@@ -78,13 +78,30 @@ object BitmapUtils {
      * Decodes a bitmap from file, applying EXIF orientation corrections.
      * Optionally mirrors horizontally (for selfie correction).
      */
+    fun decodeSampleSize(srcW: Int, srcH: Int, maxSide: Int): Int {
+        if (maxSide <= 0 || srcW <= 0 || srcH <= 0) return 1
+        var sample = 1
+        val longest = maxOf(srcW, srcH)
+        while (longest / (sample * 2) >= maxSide) {
+            sample *= 2
+        }
+        return sample
+    }
+
     fun decodeBitmapWithExifOrientation(
         path: String,
         mirrorHorizontally: Boolean = true,
-        globalMirror: Boolean = false
+        globalMirror: Boolean = false,
+        maxSide: Int = 0,
     ): Bitmap? {
         try {
-            val bmp = BitmapFactory.decodeFile(path) ?: return null
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(path, bounds)
+            val opts = BitmapFactory.Options().apply {
+                inPreferredConfig = Bitmap.Config.ARGB_8888
+                inSampleSize = decodeSampleSize(bounds.outWidth, bounds.outHeight, maxSide)
+            }
+            val bmp = BitmapFactory.decodeFile(path, opts) ?: return null
             val exif = ExifInterface(path)
             val orientation = exif.getAttributeInt(
                 ExifInterface.TAG_ORIENTATION,
@@ -211,5 +228,31 @@ object BitmapUtils {
             avg > 140f -> 1.05f
             else -> 1.0f
         }
+    }
+
+    /**
+     * Rotates a camera buffer so it matches a portrait kiosk still (EXIF-upright).
+     * Recycles [src] when a new bitmap is created.
+     */
+    fun orientCameraFrame(src: Bitmap, rotationDegrees: Int, frontCamera: Boolean): Bitmap {
+        if (src.width <= src.height) return src
+        val normalized = ((rotationDegrees % 360) + 360) % 360
+        val degrees = if (normalized == 90 || normalized == 270) {
+            normalized
+        } else if (frontCamera) {
+            270
+        } else {
+            90
+        }
+        val matrix = Matrix()
+        matrix.postRotate(degrees.toFloat())
+        val out = Bitmap.createBitmap(src, 0, 0, src.width, src.height, matrix, true)
+        if (out !== src && !src.isRecycled) src.recycle()
+        return out
+    }
+
+    fun ensurePortrait(src: Bitmap): Bitmap {
+        if (src.width <= src.height) return src
+        return orientCameraFrame(src, 0, frontCamera = false)
     }
 }

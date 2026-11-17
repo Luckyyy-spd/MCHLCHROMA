@@ -14,6 +14,7 @@ import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.Toast
 import android.widget.VideoView
+import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.WindowCompat
@@ -32,10 +33,15 @@ class HomeActivity : AppCompatActivity() {
     private lateinit var prefs: SharedPreferences
     
     companion object {
+        const val EXTRA_ATTRACT_RESET = "attract_reset"
+        const val EXTRA_REPRINT_MODE = "reprint_mode"
+        const val EXTRA_REPRINT_PHOTO = "reprint_photo"
         private const val PREFS_NAME = "HomeWallpaperPrefs"
         private const val KEY_WALLPAPER_PATH = "wallpaper_path"
         private const val KEY_WALLPAPER_TYPE = "wallpaper_type" // "image" or "video"
     }
+
+    private var pendingReprintPhoto = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -51,13 +57,20 @@ class HomeActivity : AppCompatActivity() {
         
         // Load saved wallpaper on background thread to avoid ANR
         lifecycleScope.launch { loadWallpaperAsync() }
+        lifecycleScope.launch(Dispatchers.IO) {
+            ChooserBackgroundCache.preload(this@HomeActivity)
+            SelphyFilterLutStore.preloadAssigned(this@HomeActivity)
+        }
 
         val tapOverlay = findViewById<View>(R.id.tapOverlay)
         tapOverlay.setOnClickListener {
-            if (VoucherManager.isPaymentEnabled(this)) {
+            ChooserBackgroundCache.preload(this)
+            if (PaymentQrStore.shouldPromptGuest(this)) {
+                PhotoModeSelectionActivity.startGuestFlow(this)
+            } else if (VoucherManager.isPaymentEnabled(this)) {
                 startActivity(Intent(this, VoucherEntryActivity::class.java))
             } else {
-                startActivity(Intent(this, PhotoModeSelectionActivity::class.java))
+                PhotoModeSelectionActivity.startGuestFlow(this)
             }
         }
         
@@ -66,17 +79,46 @@ class HomeActivity : AppCompatActivity() {
         menuButton.setOnClickListener {
             showWallpaperSelectionDialog()
         }
+
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                KioskLock.promptExit(this@HomeActivity)
+            }
+        })
     }
     
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent.getBooleanExtra(EXTRA_ATTRACT_RESET, false)) {
+            intent.removeExtra(EXTRA_ATTRACT_RESET)
+            restartAttractLoop()
+        }
+    }
+
     override fun onResume() {
         super.onResume()
         // Re-enable fullscreen when activity resumes
         enterFullscreen()
+        KioskLock.applyLockTask(this)
         // Reload wallpaper so edited defaults from the BG editor apply immediately
         lifecycleScope.launch { loadWallpaperAsync() }
-        // Resume video playback if video is active
-        if (splashVideo.visibility == View.VISIBLE && splashVideo.isPlaying.not()) {
+        lifecycleScope.launch(Dispatchers.IO) { ChooserBackgroundCache.preload(this@HomeActivity) }
+        if (intent.getBooleanExtra(EXTRA_ATTRACT_RESET, false)) {
+            intent.removeExtra(EXTRA_ATTRACT_RESET)
+            restartAttractLoop()
+        } else if (splashVideo.visibility == View.VISIBLE && splashVideo.isPlaying.not()) {
             splashVideo.start()
+        }
+    }
+
+    private fun restartAttractLoop() {
+        if (splashVideo.visibility != View.VISIBLE) return
+        try {
+            if (splashVideo.isPlaying) splashVideo.pause()
+            splashVideo.seekTo(1)
+            splashVideo.start()
+        } catch (_: Exception) {
         }
     }
     
@@ -186,50 +228,21 @@ class HomeActivity : AppCompatActivity() {
         val options = mutableListOf<String>()
         val actions = mutableListOf<() -> Unit>()
         
-        // Add default option — clears page override only; falls back to edited default from home editor
-        options.add("Default Image")
+        options.add(getString(R.string.settings_title))
         actions.add {
-            prefs.edit()
-                .remove(KEY_WALLPAPER_PATH)
-                .putString(KEY_WALLPAPER_TYPE, "image")
-                .apply()
-            splashVideo.visibility = View.GONE
-            splashImage.visibility = View.VISIBLE
-            lifecycleScope.launch { loadWallpaperAsync() }
-            Toast.makeText(this, "Wallpaper set to default", Toast.LENGTH_SHORT).show()
-        }
-        
-        // Add image gallery option
-        options.add("Choose Image from Gallery")
-        actions.add {
-            openImageGallery()
-        }
-        
-        // Add video gallery option
-        options.add("Choose Video from Gallery")
-        actions.add {
-            openVideoGallery()
-        }
-        
-        // Add reprint option
-        options.add("Reprint from Gallery")
-        actions.add {
-            openReprintImagePicker()
+            KioskLock.promptAdminPassword(this, getString(R.string.settings_password_title)) {
+                startActivity(Intent(this, SettingsActivity::class.java))
+            }
         }
 
-        options.add("Edit Default Backgrounds")
+        options.add(getString(R.string.reprint_from_gallery))
         actions.add {
-            startActivity(Intent(this, DefaultBackgroundEditorActivity::class.java))
+            showReprintTypeDialog()
         }
 
-        options.add("Vouchers")
+        options.add(getString(R.string.settings_exit_app))
         actions.add {
-            promptVoucherPassword()
-        }
-
-        options.add("Analytics")
-        actions.add {
-            promptAnalyticsPassword()
+            KioskLock.promptExit(this)
         }
         
         AlertDialog.Builder(this)
@@ -241,50 +254,45 @@ class HomeActivity : AppCompatActivity() {
             .show()
     }
 
-    private fun promptAnalyticsPassword() {
-        val input = android.widget.EditText(this).apply {
-            hint = "Password"
-            inputType = android.text.InputType.TYPE_CLASS_TEXT or
-                android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
-            setPadding(48, 32, 48, 32)
+    private fun showBoothModeDialog() {
+        val boothPrefs = getSharedPreferences("BackgroundPrefs", MODE_PRIVATE)
+        val current = PhotoModeSelectionActivity.readBoothMode(boothPrefs)
+        val options = arrayOf(
+            getString(R.string.booth_mode_photo_only),
+            getString(R.string.booth_mode_receipt_only),
+            getString(R.string.booth_mode_both)
+        )
+        val checked = when (current) {
+            PhotoModeSelectionActivity.BOOTH_MODE_PHOTO -> 0
+            PhotoModeSelectionActivity.BOOTH_MODE_RECEIPT -> 1
+            else -> 2
         }
         AlertDialog.Builder(this)
-            .setTitle("Analytics Access")
-            .setMessage("Enter password to open Analytics")
-            .setView(input)
-            .setPositiveButton("Open") { _, _ ->
-                val password = input.text?.toString().orEmpty()
-                if (VoucherManager.verifyAccessPassword(this, password)) {
-                    startActivity(Intent(this, AnalyticsActivity::class.java))
-                } else {
-                    Toast.makeText(this, "Incorrect password", Toast.LENGTH_SHORT).show()
+            .setTitle(R.string.booth_mode_dialog_title)
+            .setSingleChoiceItems(options, checked) { dialog, which ->
+                val mode = when (which) {
+                    0 -> PhotoModeSelectionActivity.BOOTH_MODE_PHOTO
+                    1 -> PhotoModeSelectionActivity.BOOTH_MODE_RECEIPT
+                    else -> PhotoModeSelectionActivity.BOOTH_MODE_BOTH
                 }
+                PhotoModeSelectionActivity.setBoothMode(boothPrefs, mode)
+                Toast.makeText(this, options[which], Toast.LENGTH_SHORT).show()
+                dialog.dismiss()
             }
             .setNegativeButton("Cancel", null)
             .show()
     }
 
-    private fun promptVoucherPassword() {
-        val input = android.widget.EditText(this).apply {
-            hint = "Password"
-            inputType = android.text.InputType.TYPE_CLASS_TEXT or
-                android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
-            setPadding(48, 32, 48, 32)
+    private fun promptAnalyticsPassword() {
+        KioskLock.promptAdminPassword(this, "Analytics Access") {
+            startActivity(Intent(this, AnalyticsActivity::class.java))
         }
-        AlertDialog.Builder(this)
-            .setTitle("Vouchers Access")
-            .setMessage("Enter password to open Vouchers")
-            .setView(input)
-            .setPositiveButton("Open") { _, _ ->
-                val password = input.text?.toString().orEmpty()
-                if (VoucherManager.verifyAccessPassword(this, password)) {
-                    startActivity(Intent(this, VoucherActivity::class.java))
-                } else {
-                    Toast.makeText(this, "Incorrect password", Toast.LENGTH_SHORT).show()
-                }
-            }
-            .setNegativeButton("Cancel", null)
-            .show()
+    }
+
+    private fun promptVoucherPassword() {
+        KioskLock.promptAdminPassword(this, "Payment Access") {
+            startActivity(Intent(this, VoucherActivity::class.java))
+        }
     }
     
     private fun setWallpaper(imagePath: String, type: String = "image") {
@@ -345,6 +353,22 @@ class HomeActivity : AppCompatActivity() {
         startActivityForResult(intent, 1002)
     }
     
+    private fun showReprintTypeDialog() {
+        AlertDialog.Builder(this)
+            .setTitle(R.string.reprint_choose_title)
+            .setItems(
+                arrayOf(
+                    getString(R.string.reprint_photo),
+                    getString(R.string.reprint_receipt)
+                )
+            ) { _, which ->
+                pendingReprintPhoto = which == 0
+                openReprintImagePicker()
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
     private fun openReprintImagePicker() {
         val intent = Intent(Intent.ACTION_PICK, MediaStore.Images.Media.EXTERNAL_CONTENT_URI)
         intent.type = "image/*"
@@ -353,7 +377,8 @@ class HomeActivity : AppCompatActivity() {
     
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        
+        if (KioskLock.onActivityResult(this, requestCode, resultCode, data)) return
+
         if (requestCode == 2004 && resultCode == RESULT_OK && data != null) {
             // Reprint image selected - open image picker in PhotoPreviewActivity
             val uri = data.data ?: return
@@ -361,7 +386,8 @@ class HomeActivity : AppCompatActivity() {
                 // Start PhotoPreviewActivity which will handle the reprint
                 val intent = Intent(this, PhotoPreviewActivity::class.java)
                 intent.data = uri
-                intent.putExtra("reprint_mode", true)
+                intent.putExtra(EXTRA_REPRINT_MODE, true)
+                intent.putExtra(EXTRA_REPRINT_PHOTO, pendingReprintPhoto)
                 startActivity(intent)
             } catch (e: Exception) {
                 e.printStackTrace()

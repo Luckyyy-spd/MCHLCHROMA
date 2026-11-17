@@ -17,6 +17,10 @@ object CanonSelphyCaptureLayouts {
         8, 9, 11 -> R.layout.activity_photo_booth_selphy_capture_10
         10 -> R.layout.activity_photo_booth_selphy_capture_11
         12 -> R.layout.activity_photo_booth_land_solo_selphy
-        else -> R.layout.activity_photo_booth_land_solo
+        else -> if (CanonSelphyLayoutRegistry.isCustomLayoutId(selphyId)) {
+            R.layout.activity_photo_booth_land_selphy8
+        } else {
+            R.layout.activity_photo_booth_land_solo
+        }
     }
 }

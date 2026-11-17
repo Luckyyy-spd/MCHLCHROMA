@@ -8,13 +8,16 @@ import androidx.constraintlayout.widget.ConstraintLayout
 object CanonSelphyCaptureGridBinder {
 
     fun bind(activity: PhotoBoothActivity, templateId: Int) {
-        if (templateId !in 1..12) return
+        if (!CanonSelphyLayoutRegistry.isSelphyLayoutId(templateId)) return
         val grid = activity.findViewById<FrameLayout>(R.id.gridContainer) ?: return
-        val n = CanonSelphyLayoutRegistry.boothMapping(templateId).photoCount
+        val n = CanonSelphyLayoutRegistry.photoCount(activity, templateId)
         // A–D: full dual-strip grid on take-photo; only N poses captured (mirrored on second strip).
-        val rectsForPositioning = when (templateId) {
-            1, 2, 3, 4 -> CanonSelphyGeometry.normalizedRectsBoothDualStrip(templateId)
-            5 -> CanonSelphyGeometry.normalizedRectsBoothSelphyE()
+        val rectsForPositioning = when {
+            CanonSelphyLayoutRegistry.isCustomLayoutId(templateId) -> {
+                listOf(android.graphics.RectF(0f, 0f, 1f, 1f))
+            }
+            templateId in 1..4 -> CanonSelphyGeometry.normalizedRectsBoothDualStrip(templateId)
+            templateId == 5 -> CanonSelphyGeometry.normalizedRectsBoothSelphyE()
             else -> {
                 val r = CanonSelphyGeometry.normalizedRectsCaptureOrder(templateId)
                 if (r.size != n) return
@@ -24,7 +27,12 @@ object CanonSelphyCaptureGridBinder {
 
         val gridLp = grid.layoutParams as? ConstraintLayout.LayoutParams
         if (gridLp != null) {
-            gridLp.dimensionRatio = if (templateId == 11 || templateId == 8) "W,4:6" else "W,6:4"
+            gridLp.dimensionRatio =
+                if (templateId == 11 || templateId == 8 || CanonSelphyLayoutRegistry.isCustomLayoutId(templateId)) {
+                    "W,4:6"
+                } else {
+                    "W,6:4"
+                }
             grid.layoutParams = gridLp
         }
 
@@ -48,11 +56,12 @@ object CanonSelphyCaptureGridBinder {
                     lp.topMargin = (r.top * h).toInt()
                     box.layoutParams = lp
                 }
-                val maxSlots = when (templateId) {
-                    1, 2 -> 6
-                    3, 4 -> 8
-                    8 -> 4
-                    9, 11 -> 3
+                val maxSlots = when {
+                    CanonSelphyLayoutRegistry.isCustomLayoutId(templateId) -> 8
+                    templateId in 1..2 -> 6
+                    templateId in 3..4 -> 8
+                    templateId == 8 -> 4
+                    templateId == 9 || templateId == 11 -> 3
                     else -> n
                 }
                 for (i in slotCount until maxSlots) {

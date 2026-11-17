@@ -3,26 +3,39 @@ package com.photobooth.app
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.Paint
-import android.graphics.Rect
-import android.print.pdf.PrintedPdfDocument
+import android.graphics.RectF
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.ParcelFileDescriptor
+import android.print.PageRange
 import android.print.PrintAttributes
 import android.print.PrintDocumentAdapter
 import android.print.PrintDocumentInfo
 import android.print.PrintJob
 import android.print.PrintJobInfo
 import android.print.PrintManager
-import android.print.PageRange
+import android.print.pdf.PrintedPdfDocument
 import android.util.Log
 import androidx.appcompat.app.AppCompatActivity
 import java.io.FileOutputStream
 
-/** Android system print sheet for Canon Selphy 4×6″ (4R) jobs. */
+/**
+ * SELPHY CP1500: Hagaki 100 × 148 mm, borderless.
+ * Standard borderless overscan cannot be changed from the app, so the page is
+ * drawn slightly small; after the printer zooms, the designed sides still print.
+ */
 object SelphySystemPrintHelper {
+
+    /**
+     * Counter-scale for Canon Standard borderless extension.
+     * 92% left ~1 mm extra at the top and ~3 mm at the bottom on 148 mm Hagaki
+     * (4 mm total ≈ 2.7%). 94% is ~6% low — enough for Standard overscan without
+     * that leftover pad.
+     */
+    private const val STANDARD_BORDERLESS_SCALE = 0.94f
 
     private val pollHandler = Handler(Looper.getMainLooper())
     private var pollRunnable: Runnable? = null
@@ -40,20 +53,8 @@ object SelphySystemPrintHelper {
         stopWatching()
         val copiesToPrint = copies.coerceIn(1, maxCopies.coerceAtLeast(1))
         val printManager = activity.getSystemService(Context.PRINT_SERVICE) as PrintManager
-        // Match page orientation to the composed 4R bitmap so Android print does not letterbox.
-        val mediaSize = if (bitmap.width > bitmap.height) {
-            PrintAttributes.MediaSize("4x6_landscape", "4×6 landscape", 6000, 4000)
-        } else {
-            PrintAttributes.MediaSize.NA_INDEX_4X6
-        }
-        val attrs = PrintAttributes.Builder()
-            .setMediaSize(mediaSize)
-            .setResolution(PrintAttributes.Resolution("300dpi", "300 dpi", 300, 300))
-            .setColorMode(PrintAttributes.COLOR_MODE_COLOR)
-            .setDuplexMode(PrintAttributes.DUPLEX_MODE_NONE)
-            .build()
+        val attrs = hagakiPrintAttributes(bitmap)
 
-        var layoutAttributes = attrs
         val adapter = object : PrintDocumentAdapter() {
             override fun onLayout(
                 oldAttributes: PrintAttributes?,
@@ -62,13 +63,12 @@ object SelphySystemPrintHelper {
                 callback: LayoutResultCallback,
                 extras: Bundle?,
             ) {
-                layoutAttributes = newAttributes
                 if (cancellationSignal?.isCanceled == true) {
                     callback.onLayoutCancelled()
                     return
                 }
                 val info = PrintDocumentInfo.Builder(documentName)
-                    .setContentType(PrintDocumentInfo.CONTENT_TYPE_DOCUMENT)
+                    .setContentType(PrintDocumentInfo.CONTENT_TYPE_PHOTO)
                     .setPageCount(copiesToPrint)
                     .build()
                 callback.onLayoutFinished(info, true)
@@ -82,7 +82,7 @@ object SelphySystemPrintHelper {
             ) {
                 var doc: PrintedPdfDocument? = null
                 try {
-                    doc = PrintedPdfDocument(activity, layoutAttributes)
+                    doc = PrintedPdfDocument(activity, attrs)
                     for (pageRange in pages) {
                         for (pageIndex in pageRange.start..pageRange.end) {
                             if (cancellationSignal?.isCanceled == true) {
@@ -90,7 +90,7 @@ object SelphySystemPrintHelper {
                                 return
                             }
                             val page = doc.startPage(pageIndex)
-                            drawBitmapEdgeToEdge(page.canvas, bitmap)
+                            drawBorderlessNoZoom(page.canvas, bitmap)
                             doc.finishPage(page)
                         }
                     }
@@ -99,7 +99,7 @@ object SelphySystemPrintHelper {
                     }
                     callback.onWriteFinished(pages)
                 } catch (e: Exception) {
-                    Log.e("SelphySystemPrintHelper", "4R print write failed: ${e.message}", e)
+                    Log.e("SelphySystemPrintHelper", "Hagaki print write failed: ${e.message}", e)
                     callback.onWriteFailed(e.message ?: "print failed")
                 } finally {
                     try {
@@ -109,8 +109,20 @@ object SelphySystemPrintHelper {
                 }
             }
         }
-        val printJob = printManager.print(jobName, adapter, attrs)
-        watchPrintJob(activity, printJob, onCompleted, onFailed)
+        val printManagerJob = printManager.print(jobName, adapter, attrs)
+        watchPrintJob(activity, printManagerJob, onCompleted, onFailed)
+    }
+
+    private fun hagakiPrintAttributes(bitmap: Bitmap): PrintAttributes {
+        val portrait = PrintAttributes.MediaSize.JPN_HAGAKI
+        val mediaSize = if (bitmap.width > bitmap.height) portrait.asLandscape() else portrait
+        return PrintAttributes.Builder()
+            .setMediaSize(mediaSize)
+            .setResolution(PrintAttributes.Resolution("300dpi", "300 dpi", 300, 300))
+            .setColorMode(PrintAttributes.COLOR_MODE_COLOR)
+            .setDuplexMode(PrintAttributes.DUPLEX_MODE_NONE)
+            .setMinMargins(PrintAttributes.Margins.NO_MARGINS)
+            .build()
     }
 
     fun stopWatching() {
@@ -150,9 +162,24 @@ object SelphySystemPrintHelper {
         pollHandler.post(runnable)
     }
 
-    /** Draw the composed 4R bitmap edge-to-edge on the print page (no fit-center letterboxing). */
-    private fun drawBitmapEdgeToEdge(canvas: Canvas, bitmap: Bitmap) {
+    /**
+     * Full layout, centered at [STANDARD_BORDERLESS_SCALE] so Standard overscan
+     * does not clip photo sides. Outer pad uses the template background, not white.
+     */
+    private fun drawBorderlessNoZoom(canvas: Canvas, bitmap: Bitmap) {
+        val fill = try {
+            bitmap.getPixel(0, 0)
+        } catch (_: Exception) {
+            Color.BLACK
+        }
+        canvas.drawColor(fill)
+        val cw = canvas.width.toFloat().coerceAtLeast(1f)
+        val ch = canvas.height.toFloat().coerceAtLeast(1f)
+        val dw = cw * STANDARD_BORDERLESS_SCALE
+        val dh = ch * STANDARD_BORDERLESS_SCALE
+        val left = (cw - dw) / 2f
+        val top = (ch - dh) / 2f
         val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-        canvas.drawBitmap(bitmap, null, Rect(0, 0, canvas.width, canvas.height), paint)
+        canvas.drawBitmap(bitmap, null, RectF(left, top, left + dw, top + dh), paint)
     }
 }

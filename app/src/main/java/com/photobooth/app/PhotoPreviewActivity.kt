@@ -390,10 +390,18 @@ class PhotoPreviewActivity : AppCompatActivity() {
             mirrorPhotosHorizontally = mirrorImage,
             pageBackgroundColor = SelphyCustomTemplateStore.activeDesignBackgroundColor(this, id),
             beforeDrawPhotos = { c, pw, ph ->
-                SelphyCustomTemplateStore.drawOverlayLayers(this, c, id, pw, ph, behindPhotosOnly = true)
+                SelphyCustomTemplateStore.drawOverlayLayers(
+                    this, c, id, pw, ph,
+                    behindPhotosOnly = true,
+                    includePrintOnly = true,
+                )
             },
             afterDrawPhotos = { c, pw, ph ->
-                SelphyCustomTemplateStore.drawOverlayLayers(this, c, id, pw, ph, behindPhotosOnly = false)
+                SelphyCustomTemplateStore.drawOverlayLayers(
+                    this, c, id, pw, ph,
+                    behindPhotosOnly = false,
+                    includePrintOnly = true,
+                )
             }
         )
     }
@@ -436,18 +444,18 @@ class PhotoPreviewActivity : AppCompatActivity() {
     }
 
     private fun borderAndSetCapturedImageView(composed: Bitmap) {
-        if (useCanonSelphyReferenceComposition() || isCanonSelphyPhotoMode()) {
-            findViewById<ImageView>(R.id.capturedImageView)?.setImageBitmap(composed)
-            return
-        }
+        // Screen-only paper edge (same as template/filter chooser). Not baked into the print bitmap.
+        val strokePx = 4f
         val bordered = composed.copy(Bitmap.Config.ARGB_8888, true)
         val c = Canvas(bordered)
+        val inset = strokePx / 2f
         val p = android.graphics.Paint().apply {
-            color = android.graphics.Color.parseColor("#000000")
+            color = android.graphics.Color.BLACK
             style = android.graphics.Paint.Style.STROKE
-            strokeWidth = 4f
+            strokeWidth = strokePx
+            isAntiAlias = true
         }
-        c.drawRect(2f, 2f, bordered.width - 2f, bordered.height - 2f, p)
+        c.drawRect(inset, inset, bordered.width - inset, bordered.height - inset, p)
         findViewById<ImageView>(R.id.capturedImageView)?.setImageBitmap(bordered)
     }
 
@@ -4407,8 +4415,10 @@ class PhotoPreviewActivity : AppCompatActivity() {
                 .setTitle("Select USB printer")
                 .setItems(labels) { d, which ->
                     val sel = devices[which]
-                    val key = "${sel.vendorId}:${sel.productId}:${sel.deviceName}"
-                    getPrefs().edit().putString(PREF_USB_DEVICE, key).apply()
+                    getPrefs().edit()
+                        .putString(PREF_PRINT_TRANSPORT, "usb")
+                        .putString(PREF_USB_DEVICE, BoothPrinters.usbKey(sel))
+                        .apply()
                     Toast.makeText(this, "Selected USB: ${labels[which]}", Toast.LENGTH_SHORT).show()
                     d.dismiss()
                 }
@@ -4423,29 +4433,13 @@ class PhotoPreviewActivity : AppCompatActivity() {
     private fun printViaUsb(sourcePhoto: Bitmap, copies: Int, doCutAfter: Boolean, useGrayscaleDither: Boolean = true): Boolean {
         try {
             val usbManager = getSystemService(android.content.Context.USB_SERVICE) as android.hardware.usb.UsbManager
-            val saved = getPrefs().getString(PREF_USB_DEVICE, null) ?: run {
-                runOnUiThread { Toast.makeText(this, "No USB printer selected", Toast.LENGTH_LONG).show() }
-                return false
-            }
-            val target = usbManager.deviceList.values.firstOrNull { d ->
-                val key = "${d.vendorId}:${d.productId}:${d.deviceName}"
-                key == saved
-            } ?: run {
-                runOnUiThread { Toast.makeText(this, "Selected USB device not found", Toast.LENGTH_LONG).show() }
+            val target = BoothPrinters.resolveUsbPrinter(this) ?: run {
+                runOnUiThread { Toast.makeText(this, "No USB printer found. Hold PRINT to select one.", Toast.LENGTH_LONG).show() }
                 return false
             }
 
-            if (!usbManager.hasPermission(target)) {
-                // Android 14+ requires explicit, immutable PendingIntent for security
-                val intent = android.content.Intent(this, javaClass).setAction("USB_PERMISSION")
-                val pi = android.app.PendingIntent.getBroadcast(
-                    this,
-                    0,
-                    intent,
-                    android.app.PendingIntent.FLAG_IMMUTABLE
-                )
-                usbManager.requestPermission(target, pi)
-                runOnUiThread { Toast.makeText(this, "Grant USB permission and retry", Toast.LENGTH_LONG).show() }
+            if (!BoothPrinters.ensureUsbPermission(this, target)) {
+                runOnUiThread { Toast.makeText(this, "Allow USB printer access, then print again.", Toast.LENGTH_LONG).show() }
                 return false
             }
 
@@ -7144,101 +7138,47 @@ class PhotoPreviewActivity : AppCompatActivity() {
             return
         }
 
-        // Branch by transport
-        val transport = getPrefs().getString(PREF_PRINT_TRANSPORT, "usb") ?: "usb"
-        if (transport == "usb") {
-            // Always recompose to reflect latest footer edits
-            try { composeFinalFrameAfterEdit() } catch (_: Exception) { }
-            val bmp: Bitmap? = finalCompositedBitmap
-            if (bmp == null) {
-                currentPrintTemplateId = null
-                Toast.makeText(this, "No image to print", Toast.LENGTH_SHORT).show()
-                printButton.isEnabled = true
-                printButton.text = printActionButtonLabel()
-                return
-            }
-            GlobalScope.launch(Dispatchers.IO) {
-                try {
-                    val copiesToPrint = if (copiesEnabled) copiesCount else 1
-                    val printSuccess = printViaUsb(bmp!!, copiesToPrint, true, true)
-
-                    // Increment print counter on successful print
-                    if (printSuccess) {
-                        recordPhotoPrint(copiesToPrint)
-                    }
-
-                    // Only proceed with QR code if print was successful
-                    if (!printSuccess) {
-                        launch(Dispatchers.Main) {
-                            currentPrintTemplateId = null
-                            printButton.isEnabled = true
-                            printButton.text = printActionButtonLabel()
-                        }
-                        return@launch
-                    }
-
-                    launch(Dispatchers.Main) {
-                        currentPrintTemplateId = null
-                        printButton.isEnabled = true
-                        printButton.text = printActionButtonLabel()
-                        afterPrintHandleQrFlow(notifyBluetoothPrintOk = false)
-                    }
-                } catch (e: Exception) {
-                    Log.e("PhotoPreviewActivity", "Error during print: ${e.message}", e)
-                    launch(Dispatchers.Main) {
-                        currentPrintTemplateId = null
-                        printButton.isEnabled = true
-                        printButton.text = printActionButtonLabel()
-                        Toast.makeText(this@PhotoPreviewActivity, "Print error: ${e.message}", Toast.LENGTH_LONG).show()
-                    }
-                }
-            }
-            return
-        }
-
-        // Bluetooth path
-        // Ensure Bluetooth is ready (adapter + runtime permissions on Android 12+)
-        if (!ensureBluetoothReady()) {
-            currentPrintTemplateId = null
-            printButton.isEnabled = true
-            printButton.text = printActionButtonLabel()
-            Toast.makeText(this, "Bluetooth not ready. Please enable and grant permission.", Toast.LENGTH_LONG).show()
-            return
-        }
-
-        // Always recompose and use final composed bitmap
+        getPrefs().edit().putString(PREF_PRINT_TRANSPORT, "usb").apply()
         try { composeFinalFrameAfterEdit() } catch (_: Exception) { }
-        val bitmapToPrint = finalCompositedBitmap
-        if (bitmapToPrint == null) {
+        val bmp: Bitmap? = finalCompositedBitmap
+        if (bmp == null) {
             currentPrintTemplateId = null
             Toast.makeText(this, "No image to print", Toast.LENGTH_SHORT).show()
             printButton.isEnabled = true
             printButton.text = printActionButtonLabel()
             return
         }
-
-        // Perform actual printing in background (single continuous session for all copies)
         GlobalScope.launch(Dispatchers.IO) {
             try {
                 val copiesToPrint = if (copiesEnabled) copiesCount else 1
-                printMultipleCopiesSingleConnection(bitmapToPrint, getSavedPrinterMac(), copiesToPrint, true)
+                val printSuccess = printViaUsb(bmp, copiesToPrint, true, true)
 
-                // Increment print counter (print was successful if we reach here without exception)
-                recordPhotoPrint(copiesToPrint)
+                if (printSuccess) {
+                    recordPhotoPrint(copiesToPrint)
+                }
+
+                if (!printSuccess) {
+                    launch(Dispatchers.Main) {
+                        currentPrintTemplateId = null
+                        printButton.isEnabled = true
+                        printButton.text = printActionButtonLabel()
+                    }
+                    return@launch
+                }
 
                 launch(Dispatchers.Main) {
                     currentPrintTemplateId = null
                     printButton.isEnabled = true
                     printButton.text = printActionButtonLabel()
-                    afterPrintHandleQrFlow(notifyBluetoothPrintOk = true)
+                    afterPrintHandleQrFlow(notifyBluetoothPrintOk = false)
                 }
             } catch (e: Exception) {
-                // Re-enable button and show error on UI thread
+                Log.e("PhotoPreviewActivity", "Error during print: ${e.message}", e)
                 launch(Dispatchers.Main) {
                     currentPrintTemplateId = null
                     printButton.isEnabled = true
                     printButton.text = printActionButtonLabel()
-                    Toast.makeText(this@PhotoPreviewActivity, "Print failed: ${e.message}", Toast.LENGTH_LONG).show()
+                    Toast.makeText(this@PhotoPreviewActivity, "Print error: ${e.message}", Toast.LENGTH_LONG).show()
                 }
             }
         }
@@ -8141,12 +8081,8 @@ class PhotoPreviewActivity : AppCompatActivity() {
                             3 -> showHeaderEditorDialog()
                             // 4 -> showFrameTemplateDialog()  // Commented out for now
                             4 -> {
-                                val transport = getPrefs().getString(PREF_PRINT_TRANSPORT, "usb") ?: "usb"
-                                if (transport == "usb") {
-                                    promptSelectUsbPrinter()
-                                } else {
-                                    promptSelectPrinter { }
-                                }
+                                getPrefs().edit().putString(PREF_PRINT_TRANSPORT, "usb").apply()
+                                promptSelectUsbPrinter()
                             }
                             5 -> {
                                 // Toggle QR code enabled/disabled

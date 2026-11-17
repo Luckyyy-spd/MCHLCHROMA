@@ -13,11 +13,15 @@
     
     <!-- License validation permissions -->
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
+    <uses-permission
+        android:name="android.permission.WRITE_EXTERNAL_STORAGE"
+        android:maxSdkVersion="28" />
 
     <!-- Internet permission for Cloudinary upload -->
     <uses-permission android:name="android.permission.INTERNET" />
 
     <application
+        android:name=".PhotoboothApp"
         android:allowBackup="true"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="@xml/backup_rules"
@@ -49,6 +53,13 @@
        android:name=".HomeActivity"
        android:exported="false"
        android:label="Home"
+       android:launchMode="singleTop"
+       android:theme="@style/Theme.PhotoboothApp"
+       android:screenOrientation="portrait" />
+   <activity
+       android:name=".SettingsActivity"
+       android:exported="false"
+       android:label="@string/settings_title"
        android:theme="@style/Theme.PhotoboothApp"
        android:screenOrientation="portrait" />
    <activity
@@ -82,6 +93,12 @@
        android:theme="@style/Theme.PhotoboothApp"
        android:screenOrientation="portrait" />
    <activity
+       android:name=".GuestModeSelectionActivity"
+       android:exported="false"
+       android:label="@string/guest_mode_title"
+       android:theme="@style/Theme.PhotoboothApp"
+       android:screenOrientation="portrait" />
+   <activity
        android:name=".PhotoModeSelectionActivity"
        android:exported="true"
        android:label="Choose Layout"
@@ -91,6 +108,24 @@
        android:name=".SelphyTemplateEditorActivity"
        android:exported="false"
        android:label="@string/selphy_editor_title"
+       android:theme="@style/Theme.PhotoboothApp"
+       android:screenOrientation="portrait" />
+   <activity
+       android:name=".SelphyFilterEditorActivity"
+       android:exported="false"
+       android:label="@string/selphy_filter_editor_title"
+       android:theme="@style/Theme.PhotoboothApp"
+       android:screenOrientation="portrait" />
+   <activity
+       android:name=".QrPaymentActivity"
+       android:exported="false"
+       android:label="@string/payment_qr_page_title"
+       android:theme="@style/Theme.PhotoboothApp"
+       android:screenOrientation="portrait" />
+   <activity
+       android:name=".QrPaymentRefActivity"
+       android:exported="false"
+       android:label="@string/payment_ref_title"
        android:theme="@style/Theme.PhotoboothApp"
        android:screenOrientation="portrait" />
    <activity
@@ -108,8 +143,9 @@
   <activity
       android:name=".VoucherActivity"
       android:exported="false"
-      android:label="Vouchers"
+      android:label="Payment"
       android:theme="@style/Theme.PhotoboothApp"
+      android:windowSoftInputMode="adjustPan"
       android:screenOrientation="portrait" />
   <activity
       android:name=".VoucherEntryActivity"

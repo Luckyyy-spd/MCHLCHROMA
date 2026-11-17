@@ -1,5 +1,6 @@
 package com.photobooth.app
 
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
@@ -8,11 +9,14 @@ import android.graphics.Paint
 import android.graphics.Typeface
 import android.os.Build
 import android.os.Bundle
+import android.provider.MediaStore
 import android.view.View
 import android.view.WindowManager
 import android.widget.ArrayAdapter
 import android.widget.Button
+import android.widget.EditText
 import android.widget.ImageView
+import android.widget.LinearLayout
 import android.widget.ListView
 import android.widget.Spinner
 import android.widget.Switch
@@ -50,7 +54,10 @@ class VoucherActivity : AppCompatActivity() {
         private const val PREF_HEADER_IMAGE_PATH = "pref_header_image_path"
         private const val PRINT_WIDTH_PX = 576
         private const val DPI = 203
+        private const val REQUEST_PICK_PAYMENT_QR = 1401
     }
+
+    private var pendingPaymentQrSlot: Int = 0
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -81,7 +88,25 @@ class VoucherActivity : AppCompatActivity() {
             ).show()
         }
 
+        val paymentQrSwitch = findViewById<Switch>(R.id.paymentQrSwitch)
+        paymentQrSwitch.isChecked = PaymentQrStore.isEnabled(this)
+        paymentQrSwitch.setOnCheckedChangeListener { _, isChecked ->
+            PaymentQrStore.setEnabled(this, isChecked)
+            Toast.makeText(
+                this,
+                if (isChecked) getString(R.string.payment_qr_enabled_toast)
+                else getString(R.string.payment_qr_disabled_toast),
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+
         findViewById<Button>(R.id.backButton).setOnClickListener { finish() }
+
+        bindPaymentQrSlots()
+        findViewById<Button>(R.id.layoutPricesButton).setOnClickListener {
+            savePaymentQrNames()
+            showPaymentQrPricesDialog()
+        }
 
         findViewById<Button>(R.id.generateButton).setOnClickListener {
             val qty = quantitySpinner.selectedItem?.toString()?.toIntOrNull() ?: 1
@@ -127,6 +152,11 @@ class VoucherActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         enterFullscreen()
+    }
+
+    override fun onPause() {
+        savePaymentQrNames()
+        super.onPause()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -226,10 +256,9 @@ class VoucherActivity : AppCompatActivity() {
                 .setTitle("Select USB printer")
                 .setItems(labels) { d, which ->
                     val sel = devices[which]
-                    val key = "${sel.vendorId}:${sel.productId}:${sel.deviceName}"
                     getSharedPreferences("printer_prefs", MODE_PRIVATE)
                         .edit()
-                        .putString("pref_usb_device", key)
+                        .putString("pref_usb_device", BoothPrinters.usbKey(sel))
                         .apply()
                     Toast.makeText(this, "Selected USB: ${labels[which]}", Toast.LENGTH_SHORT).show()
                     d.dismiss()
@@ -393,7 +422,143 @@ class VoucherActivity : AppCompatActivity() {
         }
     }
 
+    private fun bindPaymentQrSlots() {
+        val container = findViewById<LinearLayout>(R.id.paymentQrSlotList)
+        container.removeAllViews()
+        for (slot in 0 until PaymentQrStore.SLOT_COUNT) {
+            val row = layoutInflater.inflate(R.layout.item_payment_qr_slot, container, false)
+            val preview = row.findViewById<ImageView>(R.id.slotPreview)
+            val name = row.findViewById<EditText>(R.id.slotName)
+            val choose = row.findViewById<Button>(R.id.slotChoose)
+            val clear = row.findViewById<Button>(R.id.slotClear)
+
+            name.setText(PaymentQrStore.slotName(this, slot))
+            refreshPaymentQrThumb(preview, slot)
+
+            name.setOnFocusChangeListener { _, hasFocus ->
+                if (!hasFocus) {
+                    PaymentQrStore.setSlotName(this, slot, name.text?.toString().orEmpty())
+                    name.setText(PaymentQrStore.slotName(this, slot))
+                }
+            }
+
+            choose.setOnClickListener {
+                name.clearFocus()
+                PaymentQrStore.setSlotName(this, slot, name.text?.toString().orEmpty())
+                pendingPaymentQrSlot = slot
+                val intent = Intent(Intent.ACTION_PICK, MediaStore.Images.Media.EXTERNAL_CONTENT_URI)
+                intent.type = "image/*"
+                startActivityForResult(intent, REQUEST_PICK_PAYMENT_QR)
+            }
+
+            clear.setOnClickListener {
+                name.clearFocus()
+                PaymentQrStore.setSlotName(this, slot, name.text?.toString().orEmpty())
+                PaymentQrStore.clearSlot(this, slot)
+                refreshPaymentQrThumb(preview, slot)
+                Toast.makeText(this, getString(R.string.payment_qr_removed), Toast.LENGTH_SHORT).show()
+            }
+
+            container.addView(row)
+        }
+    }
+
+    private fun showPaymentQrPricesDialog() {
+        val density = resources.displayMetrics.density
+        val pad = (16 * density).toInt()
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(pad, pad, pad, pad)
+        }
+
+        fun section(title: String) {
+            container.addView(TextView(this).apply {
+                text = title
+                textSize = 15f
+                setTextColor(Color.BLACK)
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
+                setPadding(0, (10 * density).toInt(), 0, (6 * density).toInt())
+            })
+        }
+
+        val inputs = linkedMapOf<String, EditText>()
+        fun addPriceRow(layout: PaymentQrStore.PricedLayout) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = android.view.Gravity.CENTER_VERTICAL
+                setPadding(0, (4 * density).toInt(), 0, (4 * density).toInt())
+            }
+            row.addView(TextView(this).apply {
+                text = layout.label
+                textSize = 15f
+                setTextColor(Color.BLACK)
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            })
+            val input = EditText(this).apply {
+                hint = getString(R.string.payment_qr_price_hint)
+                inputType = android.text.InputType.TYPE_CLASS_NUMBER or
+                    android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL
+                setText(PaymentQrStore.pesosInputText(PaymentQrStore.priceCents(this@VoucherActivity, layout.key)))
+                layoutParams = LinearLayout.LayoutParams((96 * density).toInt(), LinearLayout.LayoutParams.WRAP_CONTENT)
+                gravity = android.view.Gravity.END
+            }
+            inputs[layout.key] = input
+            row.addView(input)
+            container.addView(row)
+        }
+
+        section(getString(R.string.payment_qr_prices_receipt))
+        PaymentQrStore.receiptPriceLayouts().forEach { addPriceRow(it) }
+        section(getString(R.string.payment_qr_prices_selphy))
+        PaymentQrStore.selphyPriceLayouts(this).forEach { addPriceRow(it) }
+
+        val scroll = android.widget.ScrollView(this).apply { addView(container) }
+        AlertDialog.Builder(this)
+            .setTitle(getString(R.string.payment_qr_prices_title))
+            .setView(scroll)
+            .setPositiveButton(R.string.selphy_editor_save) { _, _ ->
+                inputs.forEach { (key, input) ->
+                    PaymentQrStore.setPriceCents(this, key, PaymentQrStore.parsePesosToCents(input.text?.toString()))
+                }
+                Toast.makeText(this, getString(R.string.payment_qr_prices_saved), Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    private fun savePaymentQrNames() {
+        val container = findViewById<LinearLayout>(R.id.paymentQrSlotList) ?: return
+        for (i in 0 until container.childCount) {
+            val name = container.getChildAt(i).findViewById<EditText>(R.id.slotName) ?: continue
+            PaymentQrStore.setSlotName(this, i, name.text?.toString().orEmpty())
+        }
+    }
+
+    private fun refreshPaymentQrThumb(preview: ImageView, slot: Int) {
+        val bmp = PaymentQrStore.loadBitmap(this, slot)
+        if (bmp != null) {
+            preview.setImageBitmap(bmp)
+            preview.setBackgroundColor(android.graphics.Color.WHITE)
+        } else {
+            preview.setImageDrawable(null)
+            preview.setBackgroundColor(android.graphics.Color.parseColor("#EEEEEE"))
+        }
+    }
+
     private fun mmToPx(mm: Float): Int = ((mm * DPI) / 25.4f).roundToInt()
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQUEST_PICK_PAYMENT_QR && resultCode == RESULT_OK && data?.data != null) {
+            val ok = PaymentQrStore.saveFromUri(this, pendingPaymentQrSlot, data.data!!)
+            Toast.makeText(
+                this,
+                if (ok) getString(R.string.payment_qr_saved) else getString(R.string.payment_qr_save_failed),
+                Toast.LENGTH_SHORT
+            ).show()
+            bindPaymentQrSlots()
+        }
+    }
 
     private fun enterFullscreen() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {

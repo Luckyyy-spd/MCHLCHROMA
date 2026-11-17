@@ -1,7 +1,6 @@
 import java.io.File;
 import java.io.FileWriter;
 import java.io.IOException;
-import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.util.Base64;
 import java.util.Date;
@@ -52,33 +51,33 @@ public class LicenseAdminTool {
     
     private static void showUsage() {
         System.out.println("Usage:");
-        System.out.println("  java LicenseAdminTool generate <device_fingerprint> [expiry_days] [app_version] [license_type]");
-        System.out.println("  java LicenseAdminTool demo <device_fingerprint>");
-        System.out.println("  java LicenseAdminTool permanent <device_fingerprint>");
+        System.out.println("  java LicenseAdminTool generate <device_fingerprint> <name> [expiry_days] [app_version] [license_type]");
+        System.out.println("  java LicenseAdminTool demo <device_fingerprint> <name>");
+        System.out.println("  java LicenseAdminTool permanent <device_fingerprint> <name>");
         System.out.println("  java LicenseAdminTool decode <license_file>");
         System.out.println();
         System.out.println("Examples:");
-        System.out.println("  java LicenseAdminTool generate abc123def456 365 1.0.0 standard");
-        System.out.println("  java LicenseAdminTool demo abc123def456");
-        System.out.println("  java LicenseAdminTool permanent abc123def456");
+        System.out.println("  java LicenseAdminTool generate abc123def456 test 365 1.0.0 standard");
+        System.out.println("  java LicenseAdminTool demo abc123def456 test");
+        System.out.println("  java LicenseAdminTool permanent abc123def456 LovePrintsBooth");
         System.out.println("  java LicenseAdminTool decode license.lic");
+        System.out.println();
+        System.out.println("Name becomes the .lic filename (test -> test.lic).");
     }
     
     private static void generateLicense(String[] args) {
-        if (args.length < 2) {
-            System.out.println("Error: Device fingerprint required");
+        if (args.length < 3) {
+            System.out.println("Error: Device fingerprint and license name required");
             return;
         }
         
         String deviceFingerprint = args[1];
-        int expiryDays = args.length > 2 ? Integer.parseInt(args[2]) : 365;
-        String appVersion = args.length > 3 ? args[3] : "1.0.0";
-        String licenseType = args.length > 4 ? args[4] : "standard";
+        String filename = licenseFileName(args[2]);
+        int expiryDays = args.length > 3 ? Integer.parseInt(args[3]) : 365;
+        String appVersion = args.length > 4 ? args[4] : "1.0.0";
+        String licenseType = args.length > 5 ? args[5] : "standard";
         
         String license = createLicense(deviceFingerprint, expiryDays, appVersion, licenseType);
-        String safeId = fingerprintId(deviceFingerprint);
-        String filename = "license_" + safeId + "_" + System.currentTimeMillis() + ".lic";
-        
         File out = saveLicenseToFile(license, filename);
         
         System.out.println("License generated successfully!");
@@ -92,16 +91,14 @@ public class LicenseAdminTool {
     }
     
     private static void generateDemoLicense(String[] args) {
-        if (args.length < 2) {
-            System.out.println("Error: Device fingerprint required");
+        if (args.length < 3) {
+            System.out.println("Error: Device fingerprint and license name required");
             return;
         }
         
         String deviceFingerprint = args[1];
+        String filename = licenseFileName(args[2]);
         String license = createLicense(deviceFingerprint, 7, "1.0.0", "demo");
-        String shortId = fingerprintId(deviceFingerprint);
-        String filename = "demo_license_" + shortId + ".lic";
-        
         File out = saveLicenseToFile(license, filename);
         
         System.out.println("Demo license generated successfully!");
@@ -111,16 +108,14 @@ public class LicenseAdminTool {
     }
     
     private static void generatePermanentLicense(String[] args) {
-        if (args.length < 2) {
-            System.out.println("Error: Device fingerprint required");
+        if (args.length < 3) {
+            System.out.println("Error: Device fingerprint and license name required");
             return;
         }
         
         String deviceFingerprint = args[1];
+        String filename = licenseFileName(args[2]);
         String license = createLicense(deviceFingerprint, 0, "1.0.0", "permanent");
-        String shortId = fingerprintId(deviceFingerprint);
-        String filename = "permanent_license_" + shortId + ".lic";
-        
         File out = saveLicenseToFile(license, filename);
         
         System.out.println("Permanent license generated successfully!");
@@ -299,6 +294,18 @@ public class LicenseAdminTool {
         }
     }
 
+    // Use the name you type: test -> test.lic, LovePrintsBooth.lic stays as-is
+    private static String licenseFileName(String name) {
+        if (name == null || name.trim().isEmpty()) {
+            name = "license";
+        }
+        name = new File(name.trim()).getName();
+        if (!name.toLowerCase().endsWith(".lic")) {
+            name = name + ".lic";
+        }
+        return sanitizeForFilename(name);
+    }
+
     // Replace any non-alphanumeric, dash, underscore, or dot with underscore
     private static String sanitizeForFilename(String input) {
         if (input == null) return "license";
@@ -316,12 +323,4 @@ public class LicenseAdminTool {
         return cleaned;
     }
 
-    // Create a safe, short ID from the fingerprint (first 8 base64url chars)
-    private static String fingerprintId(String fingerprint) {
-        if (fingerprint == null) return "id";
-        // Convert to base64url-like safe set
-        String urlSafe = fingerprint.replace('+', '-').replace('/', '_').replace('=', '_');
-        if (urlSafe.length() > 8) urlSafe = urlSafe.substring(0, 8);
-        return sanitizeForFilename(urlSafe);
-    }
 }

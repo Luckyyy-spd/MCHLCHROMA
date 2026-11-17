@@ -5,12 +5,12 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="#FF1A1A1A"
-    android:padding="12dp">
+    android:padding="8dp">
 
     <ImageButton
         android:id="@+id/backButton"
-        android:layout_width="48dp"
-        android:layout_height="48dp"
+        android:layout_width="44dp"
+        android:layout_height="44dp"
         android:background="@drawable/bg_floating_icon_button"
         android:contentDescription="@string/selphy_editor_back"
         android:padding="8dp"
@@ -27,7 +27,7 @@
         android:gravity="center"
         android:text="@string/selphy_editor_title"
         android:textColor="@android:color/white"
-        android:textSize="18sp"
+        android:textSize="16sp"
         android:textStyle="bold"
         app:layout_constraintBottom_toBottomOf="@id/backButton"
         app:layout_constraintEnd_toStartOf="@id/saveButton"
@@ -36,93 +36,59 @@
 
     <Button
         android:id="@+id/saveButton"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:backgroundTint="#40FFFFFF"
+        style="@style/SelphyEditorToolButton"
+        android:layout_marginEnd="0dp"
         android:text="@string/selphy_editor_save"
-        android:textColor="@android:color/white"
+        app:layout_constraintBottom_toBottomOf="@id/backButton"
         app:layout_constraintEnd_toEndOf="parent"
-        app:layout_constraintTop_toTopOf="parent" />
+        app:layout_constraintTop_toTopOf="@id/backButton" />
 
     <Spinner
         android:id="@+id/layoutSpinner"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:layout_marginStart="8dp"
-        android:layout_marginTop="8dp"
-        android:layout_marginEnd="8dp"
+        android:layout_marginTop="4dp"
+        android:layout_marginEnd="4dp"
         android:popupBackground="@drawable/bg_spinner_popup_dark"
-        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintEnd_toStartOf="@id/layoutMoreButton"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toBottomOf="@id/backButton" />
+
+    <ImageButton
+        android:id="@+id/layoutMoreButton"
+        android:layout_width="40dp"
+        android:layout_height="40dp"
+        android:background="@drawable/bg_floating_icon_button"
+        android:contentDescription="@string/selphy_editor_more"
+        android:padding="8dp"
+        android:src="@android:drawable/ic_menu_more"
+        android:tint="@android:color/white"
+        android:tintMode="src_in"
+        app:layout_constraintBottom_toBottomOf="@id/layoutSpinner"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintTop_toTopOf="@id/layoutSpinner" />
 
     <Spinner
         android:id="@+id/designSpinner"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:layout_marginStart="8dp"
-        android:layout_marginTop="8dp"
+        android:layout_marginTop="4dp"
         android:layout_marginEnd="4dp"
         android:popupBackground="@drawable/bg_spinner_popup_dark"
-        app:layout_constraintEnd_toStartOf="@id/newDesignButton"
+        app:layout_constraintEnd_toStartOf="@id/designMoreButton"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toBottomOf="@id/layoutSpinner" />
 
-    <Button
-        android:id="@+id/newDesignButton"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_marginEnd="4dp"
-        android:backgroundTint="#40FFFFFF"
-        android:minWidth="0dp"
-        android:paddingStart="10dp"
-        android:paddingEnd="10dp"
-        android:text="@string/selphy_editor_new_design"
-        android:textColor="@android:color/white"
-        app:layout_constraintBottom_toBottomOf="@id/designSpinner"
-        app:layout_constraintEnd_toStartOf="@id/copyDesignButton"
-        app:layout_constraintTop_toTopOf="@id/designSpinner" />
-
-    <Button
-        android:id="@+id/copyDesignButton"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_marginEnd="4dp"
-        android:backgroundTint="#40FFFFFF"
-        android:minWidth="0dp"
-        android:paddingStart="10dp"
-        android:paddingEnd="10dp"
-        android:text="@string/selphy_editor_copy_design"
-        android:textColor="@android:color/white"
-        app:layout_constraintBottom_toBottomOf="@id/designSpinner"
-        app:layout_constraintEnd_toStartOf="@id/renameDesignButton"
-        app:layout_constraintTop_toTopOf="@id/designSpinner" />
-
-    <Button
-        android:id="@+id/renameDesignButton"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_marginEnd="4dp"
-        android:backgroundTint="#40FFFFFF"
-        android:minWidth="0dp"
-        android:paddingStart="10dp"
-        android:paddingEnd="10dp"
-        android:text="@string/selphy_editor_rename_design"
-        android:textColor="@android:color/white"
-        app:layout_constraintBottom_toBottomOf="@id/designSpinner"
-        app:layout_constraintEnd_toStartOf="@id/deleteDesignButton"
-        app:layout_constraintTop_toTopOf="@id/designSpinner" />
-
-    <Button
-        android:id="@+id/deleteDesignButton"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:backgroundTint="#40FFFFFF"
-        android:minWidth="0dp"
-        android:paddingStart="10dp"
-        android:paddingEnd="10dp"
-        android:text="@string/selphy_editor_delete_design"
-        android:textColor="@android:color/white"
+    <ImageButton
+        android:id="@+id/designMoreButton"
+        android:layout_width="40dp"
+        android:layout_height="40dp"
+        android:background="@drawable/bg_floating_icon_button"
+        android:contentDescription="@string/selphy_editor_more"
+        android:padding="8dp"
+        android:src="@android:drawable/ic_menu_more"
+        android:tint="@android:color/white"
+        android:tintMode="src_in"
         app:layout_constraintBottom_toBottomOf="@id/designSpinner"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintTop_toTopOf="@id/designSpinner" />
@@ -131,165 +97,124 @@
         android:id="@+id/previewEnabledSwitch"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_marginTop="8dp"
+        android:layout_marginTop="4dp"
+        android:minHeight="0dp"
         android:text="@string/selphy_editor_show_in_preview"
         android:textColor="@android:color/white"
+        android:textSize="13sp"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toBottomOf="@id/designSpinner" />
 
-    <LinearLayout
+    <CheckBox
+        android:id="@+id/snapCheckBox"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="12dp"
+        android:buttonTint="@android:color/white"
+        android:checked="true"
+        android:minHeight="0dp"
+        android:text="@string/selphy_editor_snap"
+        android:textColor="@android:color/white"
+        android:textSize="13sp"
+        app:layout_constraintBottom_toBottomOf="@id/previewEnabledSwitch"
+        app:layout_constraintStart_toEndOf="@id/previewEnabledSwitch"
+        app:layout_constraintTop_toTopOf="@id/previewEnabledSwitch" />
+
+    <Button
+        android:id="@+id/chooseLayoutsButton"
+        style="@style/SelphyEditorToolButton"
+        android:layout_marginEnd="0dp"
+        android:text="@string/selphy_editor_choose_layouts"
+        app:layout_constraintBottom_toBottomOf="@id/previewEnabledSwitch"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintTop_toTopOf="@id/previewEnabledSwitch" />
+
+    <HorizontalScrollView
         android:id="@+id/toolScroll"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:layout_marginTop="8dp"
-        android:orientation="vertical"
+        android:layout_marginTop="6dp"
+        android:scrollbars="none"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toBottomOf="@id/previewEnabledSwitch">
 
-        <!-- Row 1 -->
         <LinearLayout
-            android:layout_width="match_parent"
+            android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:gravity="center_vertical"
             android:orientation="horizontal">
+
+            <Button
+                android:id="@+id/exportButton"
+                style="@style/SelphyEditorToolButton"
+                android:text="@string/selphy_editor_export" />
+
+            <Button
+                android:id="@+id/addPhotoHolderButton"
+                style="@style/SelphyEditorToolButton"
+                android:text="@string/selphy_editor_add_photo"
+                android:visibility="gone" />
 
             <Button
                 android:id="@+id/addImageButton"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:backgroundTint="#40FFFFFF"
-                android:minWidth="0dp"
-                android:paddingStart="4dp"
-                android:paddingEnd="4dp"
-                android:text="@string/selphy_editor_add_image"
-                android:textColor="@android:color/white"
-                android:textSize="11sp" />
+                style="@style/SelphyEditorToolButton"
+                android:text="@string/selphy_editor_add_image" />
+
+            <Button
+                android:id="@+id/addGuidelineButton"
+                style="@style/SelphyEditorToolButton"
+                android:text="@string/selphy_editor_guideline" />
 
             <Button
                 android:id="@+id/undoButton"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="4dp"
-                android:layout_weight="1"
-                android:backgroundTint="#40FFFFFF"
+                style="@style/SelphyEditorToolButton"
                 android:enabled="false"
-                android:minWidth="0dp"
-                android:paddingStart="4dp"
-                android:paddingEnd="4dp"
-                android:text="@string/selphy_editor_undo"
-                android:textColor="@android:color/white"
-                android:textSize="11sp" />
+                android:text="@string/selphy_editor_undo" />
 
             <Button
                 android:id="@+id/redoButton"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="4dp"
-                android:layout_weight="1"
-                android:backgroundTint="#40FFFFFF"
+                style="@style/SelphyEditorToolButton"
                 android:enabled="false"
-                android:minWidth="0dp"
-                android:paddingStart="4dp"
-                android:paddingEnd="4dp"
-                android:text="@string/selphy_editor_redo"
-                android:textColor="@android:color/white"
-                android:textSize="11sp" />
+                android:text="@string/selphy_editor_redo" />
 
             <Button
                 android:id="@+id/backgroundColorButton"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="4dp"
-                android:layout_weight="1"
-                android:backgroundTint="#40FFFFFF"
-                android:minWidth="0dp"
-                android:paddingStart="4dp"
-                android:paddingEnd="4dp"
-                android:text="@string/selphy_editor_background_color"
-                android:textColor="@android:color/white"
-                android:textSize="11sp" />
-        </LinearLayout>
-
-        <!-- Row 2 -->
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:gravity="center_vertical"
-            android:orientation="horizontal">
+                style="@style/SelphyEditorToolButton"
+                android:text="@string/selphy_editor_background_color" />
 
             <Button
                 android:id="@+id/duplicateLayerButton"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:backgroundTint="#40FFFFFF"
-                android:minWidth="0dp"
-                android:paddingStart="4dp"
-                android:paddingEnd="4dp"
-                android:text="@string/selphy_editor_duplicate"
-                android:textColor="@android:color/white"
-                android:textSize="11sp" />
+                style="@style/SelphyEditorToolButton"
+                android:text="@string/selphy_editor_duplicate" />
+
+            <Button
+                android:id="@+id/reflectLayerButton"
+                style="@style/SelphyEditorToolButton"
+                android:text="@string/selphy_editor_reflect" />
 
             <Button
                 android:id="@+id/deleteLayerButton"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="4dp"
-                android:layout_weight="1"
-                android:backgroundTint="#40FFFFFF"
-                android:minWidth="0dp"
-                android:paddingStart="4dp"
-                android:paddingEnd="4dp"
-                android:text="@string/selphy_editor_delete"
-                android:textColor="@android:color/white"
-                android:textSize="11sp" />
+                style="@style/SelphyEditorToolButton"
+                android:text="@string/selphy_editor_delete" />
 
             <Button
                 android:id="@+id/bringFrontButton"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="4dp"
-                android:layout_weight="1"
-                android:backgroundTint="#40FFFFFF"
-                android:minWidth="0dp"
-                android:paddingStart="4dp"
-                android:paddingEnd="4dp"
-                android:text="@string/selphy_editor_bring_front"
-                android:textColor="@android:color/white"
-                android:textSize="11sp" />
+                style="@style/SelphyEditorToolButton"
+                android:text="@string/selphy_editor_bring_front" />
 
             <Button
                 android:id="@+id/bringBackButton"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="4dp"
-                android:layout_weight="1"
-                android:backgroundTint="#40FFFFFF"
-                android:minWidth="0dp"
-                android:paddingStart="4dp"
-                android:paddingEnd="4dp"
-                android:text="@string/selphy_editor_bring_back"
-                android:textColor="@android:color/white"
-                android:textSize="11sp" />
+                style="@style/SelphyEditorToolButton"
+                android:text="@string/selphy_editor_bring_back" />
 
             <Button
                 android:id="@+id/clearAllButton"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="4dp"
-                android:layout_weight="1"
-                android:backgroundTint="#40FFFFFF"
-                android:minWidth="0dp"
-                android:paddingStart="4dp"
-                android:paddingEnd="4dp"
-                android:text="@string/selphy_editor_clear_all"
-                android:textColor="@android:color/white"
-                android:textSize="11sp" />
+                style="@style/SelphyEditorToolButton"
+                android:layout_marginEnd="0dp"
+                android:text="@string/selphy_editor_clear_all" />
         </LinearLayout>
-    </LinearLayout>
+    </HorizontalScrollView>
 
     <androidx.constraintlayout.widget.ConstraintLayout
         android:id="@+id/pageHost"
@@ -307,7 +232,7 @@
             android:layout_height="0dp"
             android:background="@android:color/black"
             app:layout_constraintBottom_toBottomOf="parent"
-            app:layout_constraintDimensionRatio="W,4:6"
+            app:layout_constraintDimensionRatio="4:6"
             app:layout_constraintEnd_toEndOf="parent"
             app:layout_constraintStart_toStartOf="parent"
             app:layout_constraintTop_toTopOf="parent" />

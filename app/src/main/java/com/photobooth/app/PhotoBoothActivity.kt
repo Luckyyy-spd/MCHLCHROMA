@@ -4,12 +4,12 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Bundle
 import android.widget.Button
-import android.widget.EditText
 import android.widget.ImageButton
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.camera.core.CameraSelector
+import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
 import androidx.camera.lifecycle.ProcessCameraProvider
@@ -18,6 +18,7 @@ import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import java.io.File
 import java.text.SimpleDateFormat
+import java.util.Collections
 import java.util.Locale
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
@@ -26,6 +27,11 @@ import android.widget.ImageView
 import android.view.LayoutInflater
 import android.content.Intent
 import android.os.CountDownTimer
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.util.Size
+import android.view.Surface
 import android.view.View
 import android.widget.TextView
 import android.media.MediaPlayer
@@ -54,6 +60,12 @@ class PhotoBoothActivity : AppCompatActivity() {
     private lateinit var previewView: PreviewView
     private lateinit var captureButton: Button
     private var imageCapture: ImageCapture? = null
+    private var loopAnalysis: ImageAnalysis? = null
+    private val videoByPhoto = mutableMapOf<String, String>()
+    private val loopHandler = Handler(Looper.getMainLooper())
+    @Volatile private var loopGrabbing = false
+    private var lastLoopGrabMs = 0L
+    private val loopGrabbed = Collections.synchronizedList(mutableListOf<Bitmap>())
     private lateinit var cameraExecutor: ExecutorService
     private lateinit var countdownText: TextView
     private var lensFacing = CameraSelector.LENS_FACING_FRONT
@@ -71,6 +83,16 @@ class PhotoBoothActivity : AppCompatActivity() {
     private var sequentialCountdownTexts: Array<TextView?> = arrayOfNulls(8)
     private var sequentialCapturedImages: Array<ImageView?> = arrayOfNulls(8)
     private var sequentialPaths: ArrayList<String> = arrayListOf()
+    private val selphyCropViews = arrayOfNulls<CoverCropImageView>(8)
+    private val selphyCropBitmaps = arrayOfNulls<Bitmap>(8)
+    private val selphyReflectedCrops = arrayOfNulls<CoverCropImageView>(8)
+    private var selphyCropMode = false
+    private var selphySlotCount = 0
+    private val selphySlotSource = IntArray(8) { it }
+    private val selphySlotReflected = BooleanArray(8)
+    private val selphyPrimarySlot = IntArray(8) { it }
+    private var customSlotsFullFrame = true
+    private var customSlotLayoutWired = false
     private var layoutMode: String = "single"
     /** Set when started from [PhotoModeSelectionActivity] Canon Selphy list (layouts A–L, ids 1–12). */
     private var canonSelphyLayoutId: Int = 0
@@ -102,12 +124,14 @@ class PhotoBoothActivity : AppCompatActivity() {
         private const val KEY_PROCEED_BG_TRIO = "proceed_bg_trio_path"
         private const val PREFS_UPLOADED_IMAGES = "UploadedImagesPrefs"
         private const val KEY_UPLOADED_IMAGE_PREFIX = "uploaded_image_"
-        private const val KEY_COUNTDOWN_DURATION = "countdown_duration"
         private const val KEY_CAPTURE_SOUND_ENABLED = "capture_sound_enabled"
         private const val KEY_CAPTURE_SOUND_PATH = "capture_sound_path"
-        private const val DEFAULT_COUNTDOWN_DURATION = 5
         private const val REQUEST_CODE_SOUND_PICKER = 1006
         private const val REQUEST_CODE_PROCEED_BG_PICKER = 1007
+        private const val CUSTOM_OVERLAY_TAG = "customProceedOverlay"
+        const val EXTRA_VIDEO_PATHS = "videoPaths"
+        private const val LOOP_FRAME_COUNT = 12
+        private const val LOOP_FRAME_INTERVAL_MS = 160L
     }
 
     /** Receipt "twin strip" booth only — not Canon Selphy A–D dual-strip templates. */
@@ -122,21 +146,48 @@ class PhotoBoothActivity : AppCompatActivity() {
         else -> 0
     }
 
+    private fun hasCustomPhotoSlots(): Boolean =
+        CanonSelphyLayoutRegistry.isCustomLayoutId(canonSelphyLayoutId) && selphySlotCount > 0
+
+    private fun loadCustomSelphySlotMap() {
+        selphySlotCount = 0
+        if (!CanonSelphyLayoutRegistry.isCustomLayoutId(canonSelphyLayoutId)) return
+        val slots = SelphyCustomLayoutStore.photoSlotLayers(this, canonSelphyLayoutId)
+        selphySlotCount = slots.size.coerceAtMost(8)
+        selphyPrimarySlot.fill(-1)
+        for (i in 0 until selphySlotCount) {
+            val src = slots[i].photoIndex.coerceAtLeast(0).coerceAtMost(7)
+            selphySlotSource[i] = src
+            selphySlotReflected[i] = slots[i].reflected
+            if (selphyPrimarySlot[src] < 0 && !slots[i].reflected) {
+                selphyPrimarySlot[src] = i
+            }
+        }
+        for (src in 0 until 8) {
+            if (selphyPrimarySlot[src] >= 0) continue
+            val found = (0 until selphySlotCount).firstOrNull { selphySlotSource[it] == src } ?: continue
+            selphyPrimarySlot[src] = found
+        }
+    }
+
     /** Selphy 6/8 grid (Canon templates or legacy booth_selphy6/8): filled outlined slots, no letterboxing. */
     private fun usesSelphySlotGridCapture(): Boolean =
-        canonSelphyLayoutId > 0 ||
+        (canonSelphyLayoutId > 0 && !CanonSelphyLayoutRegistry.isCustomLayoutId(canonSelphyLayoutId)) ||
             layoutMode == CanonSelphyLayoutRegistry.BOOTH_SELPHY6 ||
             layoutMode == CanonSelphyLayoutRegistry.BOOTH_SELPHY8
 
     /** Three-strip (selphy6) / four-strip (selphy8) cells are small — use compact countdown digits. */
     private fun sequentialCountdownNumberTextSizeSp(): Float {
-        val boothMode = if (canonSelphyLayoutId > 0) {
+        val boothMode = if (CanonSelphyLayoutRegistry.isCustomLayoutId(canonSelphyLayoutId)) {
+            "custom"
+        } else if (canonSelphyLayoutId > 0) {
             CanonSelphyLayoutRegistry.boothMapping(canonSelphyLayoutId).boothLayoutMode
         } else {
             layoutMode
         }
         return when {
-            boothMode == CanonSelphyLayoutRegistry.BOOTH_SELPHY8 || canonSelphyLayoutId in 3..4 -> 40f
+            boothMode == CanonSelphyLayoutRegistry.BOOTH_SELPHY8 ||
+                canonSelphyLayoutId in 3..4 -> 40f
             boothMode == CanonSelphyLayoutRegistry.BOOTH_SELPHY6 || canonSelphyLayoutId in 1..2 -> 48f
             else -> 150f
         }
@@ -147,7 +198,7 @@ class PhotoBoothActivity : AppCompatActivity() {
      * Captured thumbnails use the same fill rule so live and frozen frames align.
      */
     private fun applySelphySlotCaptureFitting() {
-        if (!usesSelphySlotGridCapture()) return
+        if (!usesSelphySlotGridCapture() && !hasCustomPhotoSlots()) return
         for (i in 0 until 8) {
             sequentialPreviewViews[i]?.scaleType = PreviewView.ScaleType.FILL_CENTER
         }
@@ -185,6 +236,87 @@ class PhotoBoothActivity : AppCompatActivity() {
         takePhotoButton.isEnabled = true
     }
 
+    private fun discardCapturedPhotoFile(path: String?) {
+        if (path.isNullOrBlank()) return
+        forgetVideoForPhoto(path)
+        try {
+            File(path).delete()
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun resetSessionAfterLeavingProceed() {
+        isShowingProceedBackground = false
+        applySoloLandingPreviewWidthIfNeeded()
+        stopLoopGrab()
+        currentCountDownTimer?.cancel()
+        currentCountDownTimer = null
+        readyMessageRunnable?.let { pending ->
+            sequentialCountdownTexts.forEach { it?.removeCallbacks(pending) }
+        }
+        readyMessageRunnable = null
+        sequentialCountdownTexts.forEach { tv ->
+            tv?.text = ""
+            tv?.visibility = View.GONE
+        }
+
+        sequentialPaths.toList().forEach { discardCapturedPhotoFile(it) }
+        sequentialPaths.clear()
+        batchPaths.toList().forEach { discardCapturedPhotoFile(it) }
+        batchPaths.clear()
+        discardCapturedPhotoFile(currentPhotoPath)
+        currentPhotoPath = null
+
+        isRetakingSpecificPhoto = false
+        currentPhotoIndex = 1
+        selphyCropMode = false
+        selphyCropBitmaps.forEachIndexed { i, bmp ->
+            if (bmp != null && !bmp.isRecycled) bmp.recycle()
+            selphyCropBitmaps[i] = null
+        }
+        selphyCropViews.forEach { it?.visibility = View.GONE }
+        selphyReflectedCrops.forEach { it?.visibility = View.GONE }
+
+        sequentialCapturedImages.forEach { view ->
+            view?.setImageDrawable(null)
+            view?.setOnClickListener(null)
+            view?.visibility = View.GONE
+        }
+
+        lifecycleScope.launch { loadBackgroundAsync() }
+
+        if (hasCustomPhotoSlots()) {
+            prepareCustomRetakeCamera()
+        } else {
+            if (isTwinStripPhotoBoothLayout()) {
+                sequentialPreviewViews[0]?.visibility = View.VISIBLE
+                sequentialPreviewViews[0]?.let { previewView = it }
+            } else {
+                sequentialPreviewViews.forEachIndexed { i, preview ->
+                    preview?.visibility = if (i == 0) View.VISIBLE else View.GONE
+                }
+                sequentialPreviewViews[0]?.let { previewView = it }
+            }
+            if (allPermissionsGranted()) startCamera()
+        }
+
+        val takePhotoButton = findViewById<Button>(R.id.takePhotoButton)
+        takePhotoButton?.setTextColor(android.graphics.Color.TRANSPARENT)
+        takePhotoButton?.alpha = 0f
+        if (isSequentialMode) {
+            val displayTotal = if (isTwinStripPhotoBoothLayout()) 4 else totalPhotos
+            takePhotoButton?.text = "TAKE PHOTO $currentPhotoIndex/$displayTotal"
+            wireLandCaptureTakePhotoSequence()
+        } else {
+            takePhotoButton?.text = "TAKE PHOTO"
+            takePhotoButton?.setOnClickListener {
+                takePhotoButton.isEnabled = false
+                startSequentialCapture()
+            }
+            takePhotoButton?.isEnabled = true
+        }
+    }
+
     private fun wireLandCaptureContinueToPreview() {
         val tap = landCaptureTap()
         if (tap != null) {
@@ -215,11 +347,25 @@ class PhotoBoothActivity : AppCompatActivity() {
 
         canonSelphyLayoutId = intent.getIntExtra(PhotoModeSelectionActivity.EXTRA_CANON_SELPHY_LAYOUT_ID, 0)
         if (canonSelphyLayoutId > 0) {
-            val mapping = CanonSelphyLayoutRegistry.boothMapping(canonSelphyLayoutId)
-            layoutMode = mapping.boothLayoutMode
-            totalPhotos = mapping.photoCount
-            totalPhotosToTake = mapping.photoCount
-            photoMode = mapping.photoCount
+            if (CanonSelphyLayoutRegistry.isCustomLayoutId(canonSelphyLayoutId)) {
+                val count = SelphyCustomLayoutStore.photoCount(this, canonSelphyLayoutId)
+                if (count < 1) {
+                    Toast.makeText(this, R.string.selphy_editor_need_photo_slot, Toast.LENGTH_LONG).show()
+                    finish()
+                    return
+                }
+                layoutMode = "custom"
+                totalPhotos = count
+                totalPhotosToTake = count
+                photoMode = count
+                loadCustomSelphySlotMap()
+            } else {
+                val mapping = CanonSelphyLayoutRegistry.boothMapping(canonSelphyLayoutId)
+                layoutMode = mapping.boothLayoutMode
+                totalPhotos = mapping.photoCount
+                totalPhotosToTake = mapping.photoCount
+                photoMode = mapping.photoCount
+            }
         }
         
         // Determine if we should use sequential mode (all layouts on tablets, plus Selphy grids on any device)
@@ -238,7 +384,11 @@ class PhotoBoothActivity : AppCompatActivity() {
             if (canonSelphyLayoutId > 0) {
                 setContentView(CanonSelphyCaptureLayouts.captureLayoutRes(canonSelphyLayoutId))
                 initializeSequentialViews(totalPhotos)
-                CanonSelphyCaptureGridBinder.bind(this, canonSelphyLayoutId)
+                if (hasCustomPhotoSlots()) {
+                    layoutCustomSlots(fullFrame = true)
+                } else {
+                    CanonSelphyCaptureGridBinder.bind(this, canonSelphyLayoutId)
+                }
                 applySelphySlotCaptureFitting()
             } else {
                 when (layoutMode) {
@@ -291,17 +441,7 @@ class PhotoBoothActivity : AppCompatActivity() {
             val backButton = findViewById<ImageButton>(R.id.backButton)
             backButton?.setOnClickListener {
                 if (isShowingProceedBackground) {
-                    // Reset to take photo state
-                    isShowingProceedBackground = false
-                    applySoloLandingPreviewWidthIfNeeded()
-                    currentPhotoIndex = 1
-                    lifecycleScope.launch { loadBackgroundAsync() }
-                    val takePhotoButton = findViewById<Button>(R.id.takePhotoButton)
-                    val displayTotal = if (isTwinStripPhotoBoothLayout()) 4 else totalPhotos
-                    takePhotoButton?.text = "TAKE PHOTO ${currentPhotoIndex}/$displayTotal"
-                    takePhotoButton?.setTextColor(android.graphics.Color.TRANSPARENT)
-                    takePhotoButton?.alpha = 0f
-                    wireLandCaptureTakePhotoSequence()
+                    resetSessionAfterLeavingProceed()
                 } else {
                     // Go back to chooselayout
                     val intent = Intent(this, PhotoModeSelectionActivity::class.java)
@@ -353,20 +493,7 @@ class PhotoBoothActivity : AppCompatActivity() {
             val backButton = findViewById<android.widget.ImageButton>(R.id.backButton)
             backButton.setOnClickListener {
                 if (isShowingProceedBackground) {
-                    // Reset to take photo state
-                    isShowingProceedBackground = false
-                    applySoloLandingPreviewWidthIfNeeded()
-                    currentPhotoIndex = 1
-                    lifecycleScope.launch { loadBackgroundAsync() }
-                    val takePhotoButton = findViewById<Button>(R.id.takePhotoButton)
-                    takePhotoButton?.text = "TAKE PHOTO"
-                    takePhotoButton?.setTextColor(android.graphics.Color.TRANSPARENT)
-                    takePhotoButton?.alpha = 0f
-                    takePhotoButton?.setOnClickListener {
-                        takePhotoButton.isEnabled = false
-                        startSequentialCapture()
-                    }
-                    takePhotoButton?.isEnabled = true
+                    resetSessionAfterLeavingProceed()
                 } else {
                     // Go back to chooselayout
                     val intent = Intent(this, PhotoModeSelectionActivity::class.java)
@@ -448,7 +575,49 @@ class PhotoBoothActivity : AppCompatActivity() {
             val preview = androidx.camera.core.Preview.Builder().build().also {
                 it.setSurfaceProvider(previewView.surfaceProvider)
             }
-            imageCapture = ImageCapture.Builder().build()
+            val rotation = displayRotation()
+            imageCapture = ImageCapture.Builder()
+                .setTargetRotation(rotation)
+                .build()
+            val analysis = if (OperatorSettings.isLoopEnabled(this)) {
+                ImageAnalysis.Builder()
+                    .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                    .setTargetRotation(rotation)
+                    .setTargetResolution(Size(480, 640))
+                    .build()
+                    .also { analyzer ->
+                        analyzer.setAnalyzer(cameraExecutor) { image ->
+                            val now = SystemClock.elapsedRealtime()
+                            if (loopGrabbing) {
+                                synchronized(loopGrabbed) {
+                                    if (loopGrabbing &&
+                                        now - lastLoopGrabMs >= LOOP_FRAME_INTERVAL_MS
+                                    ) {
+                                        lastLoopGrabMs = now
+                                        try {
+                                            val oriented = BitmapUtils.orientCameraFrame(
+                                                image.toBitmap(),
+                                                image.imageInfo.rotationDegrees,
+                                                frontCamera = lensFacing == CameraSelector.LENS_FACING_FRONT,
+                                            )
+                                            if (loopGrabbed.size >= LOOP_FRAME_COUNT) {
+                                                val old = loopGrabbed.removeAt(0)
+                                                if (!old.isRecycled) old.recycle()
+                                            }
+                                            loopGrabbed.add(oriented)
+                                        } catch (e: Exception) {
+                                            Log.w("PhotoBooth", "Loop frame grab failed", e)
+                                        }
+                                    }
+                                }
+                            }
+                            image.close()
+                        }
+                    }
+            } else {
+                null
+            }
+            loopAnalysis = analysis
             
             // Try to use front camera, fallback to back if not available
             val cameraSelector = try {
@@ -458,9 +627,24 @@ class PhotoBoothActivity : AppCompatActivity() {
             }
             try {
                 cameraProvider.unbindAll()
-                cameraProvider.bindToLifecycle(
-                    this, cameraSelector, preview, imageCapture
-                )
+                if (analysis != null) {
+                    try {
+                        cameraProvider.bindToLifecycle(
+                            this, cameraSelector, preview, imageCapture, analysis
+                        )
+                    } catch (e: Exception) {
+                        Log.e("PhotoBooth", "Loop analysis bind failed", e)
+                        loopAnalysis = null
+                        cameraProvider.unbindAll()
+                        cameraProvider.bindToLifecycle(
+                            this, cameraSelector, preview, imageCapture
+                        )
+                    }
+                } else {
+                    cameraProvider.bindToLifecycle(
+                        this, cameraSelector, preview, imageCapture
+                    )
+                }
             } catch (exc: Exception) {
                 Toast.makeText(this, "Failed to start camera", Toast.LENGTH_SHORT).show()
             }
@@ -468,11 +652,7 @@ class PhotoBoothActivity : AppCompatActivity() {
     }
 
     private fun playCountdownSound() {
-        try {
-            toneGenerator?.startTone(ToneGenerator.TONE_CDMA_ALERT_CALL_GUARD, 200)
-        } catch (e: Exception) {
-            // Ignore sound errors
-        }
+        CountdownSettings.play(this)
     }
     
     private fun playCaptureSound() {
@@ -548,10 +728,12 @@ class PhotoBoothActivity : AppCompatActivity() {
 
     private fun startCountdownAndTakePhoto(numPhotos: Int, onFinish: (() -> Unit)? = null) {
         countdownText.visibility = View.VISIBLE
-        val countdownDuration = prefs.getInt(KEY_COUNTDOWN_DURATION, DEFAULT_COUNTDOWN_DURATION)
+        beginLoopGrabForCountdown()
+        val countdownDuration = CountdownSettings.durationSeconds(this)
         var countdownValue = countdownDuration
         object : CountDownTimer(countdownDuration * 1000L, 1000) {
             override fun onTick(millisUntilFinished: Long) {
+                SessionIdleWatchdog.ping()
                 countdownText.text = countdownValue.toString()
                 playCountdownSound() // Play sound for each countdown tick
                 countdownValue--
@@ -567,10 +749,12 @@ class PhotoBoothActivity : AppCompatActivity() {
 
     private fun startTimedBatchCapture() {
         // Use interval countdown and capture without UI button presses
-        val countdownDuration = prefs.getInt(KEY_COUNTDOWN_DURATION, DEFAULT_COUNTDOWN_DURATION)
+        val countdownDuration = CountdownSettings.durationSeconds(this)
         var countdownValue = countdownDuration
+        beginLoopGrabForCountdown()
         object : CountDownTimer(batchIntervalMs, 1000) {
             override fun onTick(millisUntilFinished: Long) {
+                SessionIdleWatchdog.ping()
                 countdownText.visibility = View.VISIBLE
                 countdownText.text = countdownValue.toString()
                 playCountdownSound() // Play sound for each countdown tick
@@ -587,39 +771,136 @@ class PhotoBoothActivity : AppCompatActivity() {
     }
 
     private fun takePhoto(numPhotos: Int, onFinish: (() -> Unit)? = null) {
-        val imageCapture = imageCapture ?: run { onFinish?.invoke(); return }
         val photoFile = File(
             externalCacheDir,
             SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US)
                 .format(System.currentTimeMillis()) + ".jpg"
         )
-        val outputOptions = ImageCapture.OutputFileOptions.Builder(photoFile).build()
+        captureStillAndOptionalLoop(
+            photoFile,
+            onError = {
+                Toast.makeText(applicationContext, "Photo capture failed", Toast.LENGTH_SHORT).show()
+                onFinish?.invoke()
+            },
+        ) { path ->
+            currentPhotoPath = path
+            currentPhotoIndex++
+            if (batchRemaining > 0) {
+                showPhotoPreviewDialogForBatch(path, numPhotos)
+            } else {
+                showPhotoPreviewDialog(path, numPhotos)
+            }
+            onFinish?.invoke()
+        }
+    }
+
+    private fun captureStillAndOptionalLoop(
+        photoFile: File,
+        onError: () -> Unit,
+        onDone: (String) -> Unit,
+    ) {
+        val imageCapture = imageCapture ?: run { onError(); return }
+        val loopFrames = snapshotLoopFrames()
+        var photoPath: String? = null
+        var finished = false
+
+        fun finishIfReady() {
+            if (finished) return
+            val path = photoPath
+            if (path.isNullOrBlank()) {
+                loopFrames.forEach { bmp -> if (!bmp.isRecycled) bmp.recycle() }
+                onError()
+                return
+            }
+            finished = true
+            persistLoopFrames(path, loopFrames)
+            onDone(path)
+        }
+
         imageCapture.takePicture(
-            outputOptions,
+            ImageCapture.OutputFileOptions.Builder(photoFile).build(),
             ContextCompat.getMainExecutor(this),
             object : ImageCapture.OnImageSavedCallback {
                 override fun onError(exc: ImageCaptureException) {
-                    Toast.makeText(applicationContext, "Photo capture failed", Toast.LENGTH_SHORT).show()
-                    onFinish?.invoke()
+                    loopFrames.forEach { bmp -> if (!bmp.isRecycled) bmp.recycle() }
+                    stopLoopGrab()
+                    onError()
                 }
                 override fun onImageSaved(output: ImageCapture.OutputFileResults) {
-                    val path = photoFile.absolutePath
-                    currentPhotoPath = path
-                    currentPhotoIndex++
-                    
-                    // Handle batch mode differently - show preview but continue automatically after continue
-            if (batchRemaining > 0) {
-                        // Batch mode - show preview but auto-continue after user clicks continue
-                        showPhotoPreviewDialogForBatch(path, numPhotos)
-                    } else {
-                        // Normal mode - show preview dialog for each photo
-                        showPhotoPreviewDialog(path, numPhotos)
-                    }
-                    onFinish?.invoke()
+                    photoPath = photoFile.absolutePath
+                    finishIfReady()
                 }
             }
         )
     }
+
+    @Suppress("DEPRECATION")
+    private fun displayRotation(): Int =
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+            display?.rotation ?: Surface.ROTATION_0
+        } else {
+            windowManager.defaultDisplay.rotation
+        }
+
+    private fun beginLoopGrabForCountdown() {
+        if (!OperatorSettings.isLoopEnabled(this) || loopAnalysis == null) return
+        discardLoopGrab()
+        lastLoopGrabMs = 0L
+        loopGrabbing = true
+    }
+
+    private fun snapshotLoopFrames(): List<Bitmap> {
+        loopGrabbing = false
+        return synchronized(loopGrabbed) {
+            loopGrabbed.toList().also { loopGrabbed.clear() }
+        }
+    }
+
+    private fun persistLoopFrames(photoPath: String, frames: List<Bitmap>) {
+        if (frames.size < 3) {
+            frames.forEach { bmp -> if (!bmp.isRecycled) bmp.recycle() }
+            return
+        }
+        val dir = File(externalCacheDir, "${File(photoPath).nameWithoutExtension}_loop")
+        try {
+            if (dir.exists()) dir.deleteRecursively()
+            dir.mkdirs()
+            frames.forEachIndexed { i, bmp ->
+                File(dir, "%02d.jpg".format(i)).outputStream().use { out ->
+                    bmp.compress(Bitmap.CompressFormat.JPEG, 82, out)
+                }
+                if (!bmp.isRecycled) bmp.recycle()
+            }
+            videoByPhoto[photoPath] = dir.absolutePath
+        } catch (e: Exception) {
+            Log.e("PhotoBooth", "Loop frames save failed", e)
+            frames.forEach { bmp -> if (!bmp.isRecycled) bmp.recycle() }
+        }
+    }
+
+    private fun discardLoopGrab() {
+        loopGrabbing = false
+        synchronized(loopGrabbed) {
+            loopGrabbed.forEach { bmp -> if (!bmp.isRecycled) bmp.recycle() }
+            loopGrabbed.clear()
+        }
+    }
+
+    private fun stopLoopGrab() {
+        loopHandler.removeCallbacksAndMessages(null)
+        discardLoopGrab()
+    }
+
+    private fun forgetVideoForPhoto(photoPath: String?) {
+        val clip = videoByPhoto.remove(photoPath) ?: return
+        try {
+            File(clip).deleteRecursively()
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun videoPathsFor(photos: List<String>): ArrayList<String> =
+        ArrayList(photos.map { videoByPhoto[it].orEmpty() })
 
     private fun mirrorBitmap(bitmap: Bitmap): Bitmap {
         val matrix = Matrix()
@@ -701,6 +982,7 @@ class PhotoBoothActivity : AppCompatActivity() {
     private fun retakePhoto() {
         // Remove the last photo from paths if it was added
         if (currentPhotoPath != null) {
+            forgetVideoForPhoto(currentPhotoPath)
             try {
                 File(currentPhotoPath!!).delete()
             } catch (e: Exception) {
@@ -775,6 +1057,7 @@ class PhotoBoothActivity : AppCompatActivity() {
         }
         return Intent(this, target).apply {
             putStringArrayListExtra("photoPaths", photoPaths)
+            putStringArrayListExtra(EXTRA_VIDEO_PATHS, videoPathsFor(photoPaths))
             putExtra("numPhotos", numPhotos)
             putExtra("layoutMode", layoutMode)
             if (canonSelphyLayoutId > 0) {
@@ -855,6 +1138,7 @@ class PhotoBoothActivity : AppCompatActivity() {
     private fun retakePhotoForBatch() {
         // Remove the last photo from paths if it was added
         if (currentPhotoPath != null) {
+            forgetVideoForPhoto(currentPhotoPath)
             try {
                 File(currentPhotoPath!!).delete()
             } catch (e: Exception) {
@@ -953,7 +1237,193 @@ class PhotoBoothActivity : AppCompatActivity() {
             
             // Use first preview view for camera
             previewView = sequentialPreviewViews[0]!!
+            bindCustomSelphyCaptureViews(numPhotos)
         }
+    }
+
+    private fun bindCustomSelphyCaptureViews(captureCount: Int) {
+        if (!hasCustomPhotoSlots()) return
+        val preview = findViewById<PreviewView>(R.id.previewView1)
+        val countdown = findViewById<TextView>(R.id.countdownText1)
+        val captured = findViewById<ImageView>(R.id.capturedImage1)
+        for (src in 0 until captureCount) {
+            sequentialPreviewViews[src] = preview
+            sequentialCountdownTexts[src] = countdown
+            sequentialCapturedImages[src] = captured
+        }
+        captured?.visibility = View.GONE
+        preview?.visibility = View.VISIBLE
+        previewView = preview ?: previewView
+    }
+
+    private fun layoutCustomSlots(fullFrame: Boolean) {
+        customSlotsFullFrame = fullFrame
+        val grid = findViewById<FrameLayout>(R.id.gridContainer) ?: return
+        val apply = { applyCustomSlotLayout(grid) }
+        if (grid.width > 0) apply() else grid.post(apply)
+        if (!customSlotLayoutWired) {
+            customSlotLayoutWired = true
+            grid.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+                if (grid.width > 0) applyCustomSlotLayout(grid)
+            }
+        }
+    }
+
+    private fun applyCustomSlotLayout(grid: FrameLayout) {
+        val w = grid.width.toFloat()
+        val h = grid.height.toFloat()
+        if (w <= 0f || h <= 0f) return
+        val rects = if (customSlotsFullFrame) {
+            listOf(android.graphics.RectF(0f, 0f, 1f, 1f))
+        } else {
+            SelphyCustomLayoutStore.photoSlotRects(this, canonSelphyLayoutId)
+        }
+        for (i in 0 until 8) {
+            val box = findViewById<FrameLayout>(
+                resources.getIdentifier("photoBox${i + 1}", "id", packageName)
+            ) ?: continue
+            if (i >= rects.size) {
+                box.visibility = View.GONE
+                continue
+            }
+            box.visibility = View.VISIBLE
+            val r = rects[i]
+            box.layoutParams = FrameLayout.LayoutParams(
+                ((r.right - r.left) * w).toInt().coerceAtLeast(1),
+                ((r.bottom - r.top) * h).toInt().coerceAtLeast(1),
+            ).apply {
+                leftMargin = (r.left * w).toInt()
+                topMargin = (r.top * h).toInt()
+            }
+            if (customSlotsFullFrame && i == 0) {
+                box.setBackgroundResource(R.drawable.preview_border)
+            } else {
+                box.background = null
+            }
+        }
+    }
+
+    private fun enterCustomProceedAdjust(reloadAllCrops: Boolean) {
+        layoutCustomSlots(fullFrame = false)
+        findViewById<FrameLayout>(R.id.gridContainer)?.setBackgroundColor(
+            SelphyCustomTemplateStore.activeDesignBackgroundColor(this, canonSelphyLayoutId)
+        )
+        for (slot in 0 until 8) {
+            findViewById<PreviewView>(
+                resources.getIdentifier("previewView${slot + 1}", "id", packageName)
+            )?.visibility = View.GONE
+            findViewById<ImageView>(
+                resources.getIdentifier("capturedImage${slot + 1}", "id", packageName)
+            )?.visibility = View.GONE
+        }
+        for (slot in 0 until selphySlotCount) {
+            sequentialCapturedImages[slot] = findViewById(
+                resources.getIdentifier("capturedImage${slot + 1}", "id", packageName)
+            )
+        }
+        mountCustomProceedOverlays()
+        if (reloadAllCrops) {
+            enableSelphySlotCropping()
+        } else {
+            for (i in 0 until totalPhotos) selphyCropViews[i]?.visibility = View.VISIBLE
+            for (slot in 0 until selphySlotCount) selphyReflectedCrops[slot]?.visibility = View.VISIBLE
+            wireLandCaptureContinueToPreview()
+        }
+    }
+
+    private fun prepareCustomRetakeCamera() {
+        clearCustomProceedOverlays()
+        selphyCropViews.forEach { it?.visibility = View.GONE }
+        selphyReflectedCrops.forEach { it?.visibility = View.GONE }
+        findViewById<FrameLayout>(R.id.gridContainer)?.background = null
+        layoutCustomSlots(fullFrame = true)
+        bindCustomSelphyCaptureViews(totalPhotos)
+        sequentialCapturedImages[0]?.visibility = View.GONE
+        sequentialPreviewViews[0]?.visibility = View.VISIBLE
+        previewView = sequentialPreviewViews[0] ?: return
+        startCamera()
+    }
+
+    private fun clearCustomProceedOverlays() {
+        val grid = findViewById<FrameLayout>(R.id.gridContainer) ?: return
+        val remove = ArrayList<View>()
+        for (i in 0 until grid.childCount) {
+            val child = grid.getChildAt(i)
+            if (child.tag == CUSTOM_OVERLAY_TAG) remove.add(child)
+        }
+        remove.forEach { grid.removeView(it) }
+    }
+
+    private fun mountCustomProceedOverlays() {
+        val grid = findViewById<FrameLayout>(R.id.gridContainer) ?: return
+        clearCustomProceedOverlays()
+        val layoutId = canonSelphyLayoutId
+        SelphyCustomTemplateStore.ensureActiveDesignIsPreviewSelectable(this, layoutId)
+        val design = SelphyCustomTemplateStore.activeDesign(this, layoutId) ?: return
+        val gw = grid.width
+        val gh = grid.height
+        if (gw <= 0 || gh <= 0) {
+            grid.post { mountCustomProceedOverlays() }
+            return
+        }
+        val layers = design.layers.filter {
+            it.kind != SelphyCustomTemplateStore.KIND_PHOTO_SLOT &&
+                it.kind != SelphyCustomTemplateStore.KIND_GUIDELINE &&
+                !it.printOnly
+        }
+        lifecycleScope.launch {
+            val prepared = withContext(Dispatchers.IO) {
+                layers.mapNotNull { layer ->
+                    val file = SelphyCustomTemplateStore.resolveFileForDesign(
+                        this@PhotoBoothActivity,
+                        layoutId,
+                        design.id,
+                        layer.fileName,
+                    )
+                    if (!file.exists()) return@mapNotNull null
+                    val bmp = BitmapFactory.decodeFile(file.absolutePath) ?: return@mapNotNull null
+                    Triple(layer, bmp, layer.behindPhotoSlots)
+                }
+            }
+            if (isFinishing || isDestroyed) return@launch
+            if (grid.width != gw || grid.height != gh) {
+                mountCustomProceedOverlays()
+                return@launch
+            }
+            fun overlayView(
+                layer: SelphyCustomTemplateStore.Layer,
+                bmp: Bitmap,
+            ): ImageView {
+                val iv = PassthroughImageView(this@PhotoBoothActivity).apply {
+                    tag = CUSTOM_OVERLAY_TAG
+                    scaleType = ImageView.ScaleType.CENTER_CROP
+                    setImageBitmap(bmp)
+                }
+                val lp = FrameLayout.LayoutParams(
+                    (layer.normWidth * gw).toInt().coerceAtLeast(1),
+                    (layer.normHeight * gh).toInt().coerceAtLeast(1),
+                )
+                lp.leftMargin = (layer.normLeft * gw).toInt()
+                lp.topMargin = (layer.normTop * gh).toInt()
+                iv.layoutParams = lp
+                return iv
+            }
+            val behind = prepared.filter { it.third }.sortedBy { it.first.zOrder }
+            val front = prepared.filter { !it.third }.sortedBy { it.first.zOrder }
+            var behindIndex = 0
+            behind.forEach { (layer, bmp, _) ->
+                grid.addView(overlayView(layer, bmp), behindIndex)
+                behindIndex++
+            }
+            front.forEach { (layer, bmp, _) ->
+                grid.addView(overlayView(layer, bmp))
+            }
+        }
+    }
+
+    private class PassthroughImageView(context: android.content.Context) :
+        androidx.appcompat.widget.AppCompatImageView(context) {
+        override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean = false
     }
     
     private fun startSequentialCapture() {
@@ -1052,7 +1522,7 @@ class PhotoBoothActivity : AppCompatActivity() {
         countdownTextView.translationX = 0f
         countdownTextView.translationY = 0f
         
-        val countdownDuration = prefs.getInt(KEY_COUNTDOWN_DURATION, DEFAULT_COUNTDOWN_DURATION)
+        val countdownDuration = CountdownSettings.durationSeconds(this)
         var countdownValue = countdownDuration
         
         // Set text size for countdown numbers (strip layouts use compact sizes to fit cells)
@@ -1062,8 +1532,10 @@ class PhotoBoothActivity : AppCompatActivity() {
         
         // Use post to ensure layout is complete before showing countdown
         countdownTextView.post {
+            beginLoopGrabForCountdown()
             currentCountDownTimer = object : android.os.CountDownTimer(countdownDuration * 1000L, 1000) {
                 override fun onTick(millisUntilFinished: Long) {
+                    SessionIdleWatchdog.ping()
                     countdownTextView.text = countdownValue.toString()
                     playCountdownSound()
                     countdownValue--
@@ -1084,28 +1556,21 @@ class PhotoBoothActivity : AppCompatActivity() {
     }
     
     private fun takeSequentialPhoto() {
-        val imageCapture = imageCapture ?: return
         val photoFile = File(
             externalCacheDir,
             SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US)
                 .format(System.currentTimeMillis()) + "_${currentPhotoIndex}.jpg"
         )
-        val outputOptions = ImageCapture.OutputFileOptions.Builder(photoFile).build()
-        imageCapture.takePicture(
-            outputOptions,
-            ContextCompat.getMainExecutor(this),
-            object : ImageCapture.OnImageSavedCallback {
-                override fun onError(exc: ImageCaptureException) {
-                    Toast.makeText(applicationContext, "Photo capture failed", Toast.LENGTH_SHORT).show()
-                    setLandCaptureEnabled(true)
-                    // Reset retake flag on error so user can try again
-                    if (isRetakingSpecificPhoto) {
-                        isRetakingSpecificPhoto = false
-                    }
+        captureStillAndOptionalLoop(
+            photoFile,
+            onError = {
+                Toast.makeText(applicationContext, "Photo capture failed", Toast.LENGTH_SHORT).show()
+                setLandCaptureEnabled(true)
+                if (isRetakingSpecificPhoto) {
+                    isRetakingSpecificPhoto = false
                 }
-                override fun onImageSaved(output: ImageCapture.OutputFileResults) {
-                    val path = photoFile.absolutePath
-                    
+            },
+        ) { path ->
                     // Insert at the correct position (currentPhotoIndex - 1) instead of just appending
                     // This ensures that if we're retaking a photo, it goes in the right place
                     val insertIndex = currentPhotoIndex - 1
@@ -1117,11 +1582,14 @@ class PhotoBoothActivity : AppCompatActivity() {
                     
                     // If there's already a photo at this position (from retake), delete the old file
                     val oldPath = sequentialPaths[insertIndex]
-                    if (oldPath.isNotEmpty() && File(oldPath).exists()) {
-                        try {
-                            File(oldPath).delete()
-                        } catch (e: Exception) {
-                            Log.e("PhotoBooth", "Error deleting old photo", e)
+                    if (oldPath.isNotEmpty()) {
+                        forgetVideoForPhoto(oldPath)
+                        if (File(oldPath).exists()) {
+                            try {
+                                File(oldPath).delete()
+                            } catch (e: Exception) {
+                                Log.e("PhotoBooth", "Error deleting old photo", e)
+                            }
                         }
                     }
                     
@@ -1131,35 +1599,41 @@ class PhotoBoothActivity : AppCompatActivity() {
                     // If we're retaking a specific photo, stop after capturing it
                     // Otherwise, continue to next photo
                     if (isRetakingSpecificPhoto) {
-                        // Display the captured photo
-                        displayCapturedPhoto(insertIndex, path)
-                        
-                        // For twin strip, main preview stays visible (don't hide it)
-                        // For other layouts, hide preview in current box
-                        if (!isTwinStripPhotoBoothLayout()) {
-                            sequentialPreviewViews[insertIndex]?.visibility = View.GONE
-                        }
-                        
-                        // Re-enable click listeners for all captured images
-                        setupCapturedImageClickListeners()
-                        
-                        // Update button / tap to continue to preview
-                        wireLandCaptureContinueToPreview()
-                        
-                        // Reset retake flag
                         isRetakingSpecificPhoto = false
-            } else {
-                        // Normal sequential capture - automatically continue
+                        if (hasCustomPhotoSlots()) {
+                            setProceedBackground()
+                            enterCustomProceedAdjust(reloadAllCrops = false)
+                            restoreSelphyCropAfterRetake(insertIndex, path)
+                        } else if (selphyCropMode && canonSelphyLayoutId > 0) {
+                            displayCapturedPhoto(insertIndex, path)
+                            if (!isTwinStripPhotoBoothLayout()) {
+                                sequentialPreviewViews[insertIndex]?.visibility = View.GONE
+                            }
+                            restoreSelphyCropAfterRetake(insertIndex, path)
+                        } else {
+                            displayCapturedPhoto(insertIndex, path)
+                            if (!isTwinStripPhotoBoothLayout()) {
+                                sequentialPreviewViews[insertIndex]?.visibility = View.GONE
+                            }
+                            setupCapturedImageClickListeners()
+                            wireLandCaptureContinueToPreview()
+                        }
+                    } else {
                         continueToNextPhotoSequential()
                     }
-                }
-            }
-        )
+        }
     }
     
     private fun switchPreviewToNextBox() {
         if (currentPhotoIndex > totalPhotos) return
-        
+        if (hasCustomPhotoSlots()) {
+            sequentialCapturedImages[0]?.visibility = View.GONE
+            sequentialPreviewViews[0]?.visibility = View.VISIBLE
+            previewView = sequentialPreviewViews[0] ?: return
+            startCamera()
+            return
+        }
+
         // Hide previous preview
         if (currentPhotoIndex > 1) {
             sequentialPreviewViews[currentPhotoIndex - 2]?.visibility = View.GONE
@@ -1252,7 +1726,7 @@ class PhotoBoothActivity : AppCompatActivity() {
             val wasUploadedImage = uploadedImagePaths[currentPhotoIndex - 1] == removedPath
             
             if (!wasUploadedImage) {
-                // Delete the file only if it was a captured photo
+                forgetVideoForPhoto(removedPath)
                 try {
                     File(removedPath).delete()
                 } catch (e: Exception) {
@@ -1268,10 +1742,15 @@ class PhotoBoothActivity : AppCompatActivity() {
         if (!isTwinStripPhotoBoothLayout()) {
             sequentialPreviewViews[currentPhotoIndex - 1]?.visibility = View.VISIBLE
         }
-        sequentialCapturedImages[currentPhotoIndex - 1]?.visibility = View.GONE
-        if (isCanonSelphyMirrorStripLayout()) {
-            val dup = currentPhotoIndex - 1 + canonSelphyMirrorStripDuplicateOffset()
-            sequentialCapturedImages[dup]?.visibility = View.GONE
+        if (hasCustomPhotoSlots()) {
+            sequentialCapturedImages[0]?.visibility = View.GONE
+            sequentialPreviewViews[0]?.visibility = View.VISIBLE
+        } else {
+            sequentialCapturedImages[currentPhotoIndex - 1]?.visibility = View.GONE
+            if (isCanonSelphyMirrorStripLayout()) {
+                val dup = currentPhotoIndex - 1 + canonSelphyMirrorStripDuplicateOffset()
+                sequentialCapturedImages[dup]?.visibility = View.GONE
+            }
         }
 
         // Restart camera - for twin strip, use main preview (previewView1)
@@ -1287,59 +1766,52 @@ class PhotoBoothActivity : AppCompatActivity() {
     }
     
     private fun displayCapturedPhoto(photoIndex: Int, photoPath: String) {
-        val capturedImageView = sequentialCapturedImages[photoIndex]
-        
-        if (capturedImageView != null && File(photoPath).exists()) {
-            val originalBitmap = BitmapFactory.decodeFile(photoPath)
-            
-            // For twin strip (4x2), crop to 8:11 aspect ratio before mirroring (same as solo)
-            val processedBitmap = if (isTwinStripPhotoBoothLayout()) {
-                val croppedBitmap = cropCenterToAspect(originalBitmap!!, 8f / 11f) // 8:11 aspect ratio
-                mirrorBitmap(croppedBitmap)
-            } else {
-                mirrorBitmap(originalBitmap!!)
-            }
-            
-            capturedImageView.setImageBitmap(processedBitmap)
-            capturedImageView.visibility = View.VISIBLE
+        if (!File(photoPath).exists()) return
+        val originalBitmap = BitmapFactory.decodeFile(photoPath) ?: return
 
-            if (isCanonSelphyMirrorStripLayout()) {
-                val dupIdx = photoIndex + canonSelphyMirrorStripDuplicateOffset()
-                sequentialCapturedImages.getOrNull(dupIdx)?.let { dup ->
-                    dup.setImageBitmap(processedBitmap)
-                    dup.visibility = View.VISIBLE
-                }
+        // For twin strip (4x2), crop to 8:11 aspect ratio before mirroring (same as solo)
+        val processedBitmap = if (isTwinStripPhotoBoothLayout()) {
+            val croppedBitmap = cropCenterToAspect(originalBitmap, 8f / 11f) // 8:11 aspect ratio
+            mirrorBitmap(croppedBitmap)
+        } else {
+            mirrorBitmap(originalBitmap)
+        }
+
+        if (hasCustomPhotoSlots()) {
+            val view = sequentialCapturedImages.getOrNull(photoIndex) ?: sequentialCapturedImages[0]
+            view?.setImageBitmap(processedBitmap)
+            view?.visibility = View.VISIBLE
+            return
+        }
+
+        val capturedImageView = sequentialCapturedImages[photoIndex] ?: return
+        capturedImageView.setImageBitmap(processedBitmap)
+        capturedImageView.visibility = View.VISIBLE
+        if (isCanonSelphyMirrorStripLayout()) {
+            val dupIdx = photoIndex + canonSelphyMirrorStripDuplicateOffset()
+            sequentialCapturedImages.getOrNull(dupIdx)?.let { dup ->
+                dup.setImageBitmap(processedBitmap)
+                dup.visibility = View.VISIBLE
             }
-            
-            // For twin strip (4x2), captured images are displayed in right side boxes
-            // No additional right side display needed
         }
     }
-    
+
     private fun continueToNextPhotoSequential() {
-        // Display captured image in the current box (mirrored)
-        // Check if image is already displayed (uploaded image case)
-        val capturedImageView = sequentialCapturedImages[currentPhotoIndex - 1]
-        val isAlreadyDisplayed = capturedImageView?.visibility == View.VISIBLE
-        
-        if (!isAlreadyDisplayed) {
-            // Get the photo path for the current index (currentPhotoIndex - 1 because we haven't incremented yet)
-            val photoIndex = currentPhotoIndex - 1
-            val photoPath = if (photoIndex < sequentialPaths.size) {
-                sequentialPaths[photoIndex]
-            } else {
-                sequentialPaths.lastOrNull()
-            }
-            
-            if (photoPath != null && File(photoPath).exists()) {
+        val photoIndex = currentPhotoIndex - 1
+        val photoPath = if (photoIndex < sequentialPaths.size) {
+            sequentialPaths[photoIndex]
+        } else {
+            sequentialPaths.lastOrNull()
+        }
+        if (!hasCustomPhotoSlots()) {
+            val capturedImageView = sequentialCapturedImages.getOrNull(photoIndex)
+            val isAlreadyDisplayed = capturedImageView?.visibility == View.VISIBLE
+            if (!isAlreadyDisplayed && photoPath != null && File(photoPath).exists()) {
                 displayCapturedPhoto(photoIndex, photoPath)
             }
-        }
-        
-        // For twin strip (4x2), main preview stays visible (don't hide it)
-        // For other layouts, hide preview in current box
-        if (!isTwinStripPhotoBoothLayout()) {
-            sequentialPreviewViews[currentPhotoIndex - 1]?.visibility = View.GONE
+            if (!isTwinStripPhotoBoothLayout()) {
+                sequentialPreviewViews[photoIndex]?.visibility = View.GONE
+            }
         }
         
         // Move to next photo
@@ -1347,9 +1819,12 @@ class PhotoBoothActivity : AppCompatActivity() {
         
         if (currentPhotoIndex <= totalPhotos) {
             // For twin strip, main preview stays the same (no switching needed)
-            // For other layouts, switch camera preview to next box
-            if (!isTwinStripPhotoBoothLayout()) {
+            // Custom layouts reuse the same capture frame.
+            if (!isTwinStripPhotoBoothLayout() && !hasCustomPhotoSlots()) {
                 switchPreviewToNextBox()
+            } else if (hasCustomPhotoSlots()) {
+                sequentialCapturedImages[0]?.visibility = View.GONE
+                sequentialPreviewViews[0]?.visibility = View.VISIBLE
             }
             
             // For trio, twin strip, and classic 4, automatically continue capturing
@@ -1371,10 +1846,14 @@ class PhotoBoothActivity : AppCompatActivity() {
         } else {
             // All photos taken - change background to proceed
             setProceedBackground()
-            
-            // All photos taken - make captured images clickable and update button
-            setupCapturedImageClickListeners()
-            wireLandCaptureContinueToPreview()
+            if (hasCustomPhotoSlots()) {
+                enterCustomProceedAdjust(reloadAllCrops = true)
+            } else if (canonSelphyLayoutId > 0) {
+                enableSelphySlotCropping()
+            } else {
+                setupCapturedImageClickListeners()
+                wireLandCaptureContinueToPreview()
+            }
         }
     }
     
@@ -1478,9 +1957,19 @@ class PhotoBoothActivity : AppCompatActivity() {
         currentPhotoIndex = imageIndex + 1
         
         // Hide the captured image for this specific photo only
-        sequentialCapturedImages[imageIndex]?.visibility = View.GONE
-        if (isCanonSelphyMirrorStripLayout() && imageIndex < canonSelphyMirrorStripDuplicateOffset()) {
-            sequentialCapturedImages[imageIndex + canonSelphyMirrorStripDuplicateOffset()]?.visibility = View.GONE
+        selphyCropViews[imageIndex]?.visibility = View.GONE
+        if (hasCustomPhotoSlots()) {
+            prepareCustomRetakeCamera()
+        } else {
+            sequentialCapturedImages[imageIndex]?.visibility = View.GONE
+            if (isCanonSelphyMirrorStripLayout() && imageIndex < canonSelphyMirrorStripDuplicateOffset()) {
+                sequentialCapturedImages[imageIndex + canonSelphyMirrorStripDuplicateOffset()]?.visibility = View.GONE
+                selphyCropViews[imageIndex + canonSelphyMirrorStripDuplicateOffset()]?.visibility = View.GONE
+            }
+            sequentialPreviewViews[imageIndex]?.visibility = View.VISIBLE
+            for (i in imageIndex + 1 until totalPhotos) {
+                sequentialPreviewViews[i]?.visibility = View.GONE
+            }
         }
 
         // For twin strip, also hide right side for this specific photo only
@@ -1490,24 +1979,15 @@ class PhotoBoothActivity : AppCompatActivity() {
             )
             rightImageView?.visibility = View.GONE
         }
-        
-        // Show preview again for this box only
-        sequentialPreviewViews[imageIndex]?.visibility = View.VISIBLE
-        
-        // Hide previews for photos after this one (they'll be re-captured if needed)
-        // But keep their captured images visible if they exist
-        for (i in imageIndex + 1 until totalPhotos) {
-            sequentialPreviewViews[i]?.visibility = View.GONE
+
+        if (!hasCustomPhotoSlots()) {
+            if (isTwinStripPhotoBoothLayout()) {
+                previewView = sequentialPreviewViews[0]!!
+            } else {
+                previewView = sequentialPreviewViews[imageIndex]!!
+            }
+            startCamera()
         }
-        
-        // Restart camera - for twin strip, use main preview (previewView1)
-        // For other layouts, use the preview for this box
-        if (isTwinStripPhotoBoothLayout()) {
-            previewView = sequentialPreviewViews[0]!! // Always use main preview for twin strip
-        } else {
-            previewView = sequentialPreviewViews[imageIndex]!!
-        }
-        startCamera()
         
         // Update button text and automatically start countdown
         val takePhotoButton = findViewById<Button>(R.id.takePhotoButton)
@@ -1532,6 +2012,11 @@ class PhotoBoothActivity : AppCompatActivity() {
                 sequentialCapturedImages[i]?.setOnClickListener(null)
             }
         }
+        if (hasCustomPhotoSlots()) {
+            for (slot in 0 until selphySlotCount) {
+                sequentialCapturedImages[slot]?.setOnClickListener(null)
+            }
+        }
         
         // DON'T remove the photo from sequentialPaths - we'll replace it when capturing
         // This way, photos after the retaken one keep their correct indices and remain displayed
@@ -1554,6 +2039,156 @@ class PhotoBoothActivity : AppCompatActivity() {
         // Their captured images should remain visible and unchanged
     }
     
+    private fun enableSelphySlotCropping() {
+        landCaptureTap()?.isEnabled = false
+        findViewById<Button>(R.id.takePhotoButton)?.isEnabled = false
+        lifecycleScope.launch {
+            val loaded = withContext(Dispatchers.IO) {
+                (0 until totalPhotos).map { i ->
+                    val path = sequentialPaths.getOrNull(i)
+                    if (path.isNullOrBlank() || !File(path).exists()) return@map null
+                    val decoded = BitmapUtils.decodeBitmapWithExifOrientation(
+                        path,
+                        mirrorHorizontally = false,
+                        globalMirror = false,
+                        maxSide = 2560,
+                    ) ?: return@map null
+                    mirrorBitmap(decoded)
+                }
+            }
+            if (isFinishing || isDestroyed) return@launch
+            loaded.forEachIndexed { index, bmp ->
+                if (bmp != null) attachSelphyCropView(index, bmp)
+            }
+            selphyCropMode = true
+            wireLandCaptureContinueToPreview()
+        }
+    }
+
+    private fun restoreSelphyCropAfterRetake(index: Int, path: String) {
+        landCaptureTap()?.isEnabled = false
+        findViewById<Button>(R.id.takePhotoButton)?.isEnabled = false
+        lifecycleScope.launch {
+            val mirrored = withContext(Dispatchers.IO) {
+                val decoded = BitmapUtils.decodeBitmapWithExifOrientation(
+                    path,
+                    mirrorHorizontally = false,
+                    globalMirror = false,
+                    maxSide = 2560,
+                ) ?: return@withContext null
+                mirrorBitmap(decoded)
+            }
+            if (isFinishing || isDestroyed) return@launch
+            if (mirrored != null) attachSelphyCropView(index, mirrored)
+            wireLandCaptureContinueToPreview()
+        }
+    }
+
+    private fun attachSelphyCropView(index: Int, mirrored: Bitmap) {
+        val boxIndex = if (hasCustomPhotoSlots()) selphyPrimarySlot[index].coerceAtLeast(0) else index
+        val boxId = resources.getIdentifier("photoBox${boxIndex + 1}", "id", packageName)
+        val box = findViewById<FrameLayout>(boxId) ?: return
+        sequentialCapturedImages[boxIndex]?.visibility = View.GONE
+        sequentialCapturedImages[boxIndex]?.setOnClickListener(null)
+        selphyCropBitmaps[index]?.let { old ->
+            if (old !== mirrored && !old.isRecycled) old.recycle()
+        }
+        selphyCropBitmaps[index] = mirrored
+        val crop = selphyCropViews[index] ?: CoverCropImageView(this).apply {
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT,
+            )
+            box.addView(this)
+            selphyCropViews[index] = this
+        }
+        crop.gesturesEnabled = true
+        crop.onTap = { showImagePreviewDialogForRetake(index) }
+        crop.visibility = View.VISIBLE
+        crop.bringToFront()
+        if (isCanonSelphyMirrorStripLayout()) {
+            val dupIndex = index + canonSelphyMirrorStripDuplicateOffset()
+            val dupBoxId = resources.getIdentifier("photoBox${dupIndex + 1}", "id", packageName)
+            val dupBox = findViewById<FrameLayout>(dupBoxId)
+            sequentialCapturedImages.getOrNull(dupIndex)?.visibility = View.GONE
+            sequentialCapturedImages.getOrNull(dupIndex)?.setOnClickListener(null)
+            if (dupBox != null) {
+                val dup = selphyCropViews[dupIndex] ?: CoverCropImageView(this).apply {
+                    layoutParams = FrameLayout.LayoutParams(
+                        FrameLayout.LayoutParams.MATCH_PARENT,
+                        FrameLayout.LayoutParams.MATCH_PARENT,
+                    )
+                    dupBox.addView(this)
+                    selphyCropViews[dupIndex] = this
+                }
+                dup.onTap = { showImagePreviewDialogForRetake(index) }
+                dup.visibility = View.VISIBLE
+                dup.bringToFront()
+                bindSyncedCropGroup(crop, listOf(dup))
+                crop.setImageBitmap(mirrored)
+                crop.post { dup.syncVisibleFrom(crop) }
+                dup.post { dup.syncVisibleFrom(crop) }
+            } else {
+                crop.onTransformChanged = null
+                crop.syncMaster = null
+                crop.setImageBitmap(mirrored)
+            }
+        } else if (hasCustomPhotoSlots()) {
+            val reflected = ArrayList<CoverCropImageView>()
+            for (slot in 0 until selphySlotCount) {
+                if (selphySlotSource[slot] != index || !selphySlotReflected[slot]) continue
+                val dupBoxId = resources.getIdentifier("photoBox${slot + 1}", "id", packageName)
+                val dupBox = findViewById<FrameLayout>(dupBoxId) ?: continue
+                sequentialCapturedImages.getOrNull(slot)?.visibility = View.GONE
+                sequentialCapturedImages.getOrNull(slot)?.setOnClickListener(null)
+                val dup = selphyReflectedCrops[slot] ?: CoverCropImageView(this).apply {
+                    layoutParams = FrameLayout.LayoutParams(
+                        FrameLayout.LayoutParams.MATCH_PARENT,
+                        FrameLayout.LayoutParams.MATCH_PARENT,
+                    )
+                    drawMirrored = false
+                    dupBox.addView(this)
+                    selphyReflectedCrops[slot] = this
+                }
+                dup.drawMirrored = false
+                dup.onTap = { showImagePreviewDialogForRetake(index) }
+                dup.visibility = View.VISIBLE
+                dup.bringToFront()
+                reflected.add(dup)
+            }
+            bindSyncedCropGroup(crop, reflected)
+            crop.setImageBitmap(mirrored)
+            if (reflected.isNotEmpty()) {
+                val syncDups = { reflected.forEach { it.syncVisibleFrom(crop) } }
+                crop.post(syncDups)
+                reflected.forEach { it.post(syncDups) }
+            }
+        } else {
+            crop.onTransformChanged = null
+            crop.syncMaster = null
+            crop.setImageBitmap(mirrored)
+        }
+    }
+
+    private fun bindSyncedCropGroup(primary: CoverCropImageView, copies: List<CoverCropImageView>) {
+        val group = ArrayList<CoverCropImageView>(copies.size + 1)
+        group.add(primary)
+        group.addAll(copies)
+        fun syncFrom(source: CoverCropImageView) {
+            for (other in group) {
+                if (other !== source) other.syncVisibleFrom(source)
+            }
+        }
+        primary.gesturesEnabled = true
+        primary.syncMaster = null
+        primary.onTransformChanged = if (copies.isEmpty()) null else ({ syncFrom(primary) })
+        copies.forEach { dup ->
+            dup.gesturesEnabled = true
+            dup.syncMaster = primary
+            dup.onTransformChanged = { syncFrom(dup) }
+        }
+    }
+
     private fun navigateToPreview() {
         // Build ordered list ensuring each position has the correct photo
         // Use sequentialPaths directly, ensuring it has photos in correct order
@@ -1621,11 +2256,56 @@ class PhotoBoothActivity : AppCompatActivity() {
         
         // Change background to proceed before navigating
         setProceedBackground()
+
+        val photoCount = if (isTwinStripPhotoBoothLayout()) 8 else totalPhotos
+        if (selphyCropMode) {
+            landCaptureTap()?.isEnabled = false
+            findViewById<Button>(R.id.takePhotoButton)?.isEnabled = false
+            val snapshots = finalPaths.mapIndexed { i, path ->
+                Triple(
+                    path,
+                    selphyCropBitmaps.getOrNull(i),
+                    selphyCropViews.getOrNull(i)?.currentTransform(),
+                )
+            }
+            lifecycleScope.launch {
+                val baked = withContext(Dispatchers.IO) {
+                    val out = ArrayList<String>(snapshots.size)
+                    for ((original, display, transform) in snapshots) {
+                        if (display == null || transform == null) {
+                            out.add(original)
+                            continue
+                        }
+                        val mirroredCrop = CoverCropImageView.cropFromTransform(display, transform)
+                        val printFacing = mirrorBitmap(mirroredCrop)
+                        val saved = try {
+                            val file = File(cacheDir, "selphy_slot_crop_${out.size}_${System.currentTimeMillis()}.jpg")
+                            FileOutputStream(file).use { printFacing.compress(Bitmap.CompressFormat.JPEG, 92, it) }
+                            file.absolutePath
+                        } catch (_: Exception) {
+                            original
+                        }
+                        val clip = videoByPhoto[original]
+                        if (!clip.isNullOrBlank() && saved != original) {
+                            videoByPhoto[saved] = clip
+                        }
+                        if (mirroredCrop !== display && !mirroredCrop.isRecycled) mirroredCrop.recycle()
+                        if (printFacing !== mirroredCrop && !printFacing.isRecycled) printFacing.recycle()
+                        out.add(saved)
+                    }
+                    out
+                }
+                if (isFinishing || isDestroyed) return@launch
+                startActivity(previewIntentForCapturedPhotos(baked, photoCount))
+                finish()
+            }
+            return
+        }
         
         startActivity(
             previewIntentForCapturedPhotos(
                 finalPaths,
-                if (isTwinStripPhotoBoothLayout()) 8 else totalPhotos,
+                photoCount,
             ),
         )
         finish()
@@ -1807,6 +2487,7 @@ class PhotoBoothActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         // Clean up countdown timers and runnables
+        stopLoopGrab()
         currentCountDownTimer?.cancel()
         currentCountDownTimer = null
         readyMessageRunnable?.let { 
@@ -1814,6 +2495,9 @@ class PhotoBoothActivity : AppCompatActivity() {
         }
         readyMessageRunnable = null
         
+        selphyCropBitmaps.forEach { bmp ->
+            if (bmp != null && !bmp.isRecycled) bmp.recycle()
+        }
         super.onDestroy()
         cameraExecutor.shutdown()
         toneGenerator?.release()
@@ -1984,7 +2668,14 @@ class PhotoBoothActivity : AppCompatActivity() {
         )
         val bitmap = withContext(Dispatchers.IO) {
             if (resolvedPath != null) {
-                try { BitmapFactory.decodeFile(resolvedPath) } catch (e: Exception) { null }
+                try {
+                    BitmapUtils.decodeBitmapWithExifOrientation(
+                        resolvedPath,
+                        mirrorHorizontally = false,
+                        globalMirror = false,
+                        maxSide = 1920,
+                    )
+                } catch (e: Exception) { null }
             } else null
         }
         withContext(Dispatchers.Main) {
@@ -2050,7 +2741,14 @@ class PhotoBoothActivity : AppCompatActivity() {
         )
         val bitmap = withContext(Dispatchers.IO) {
             if (resolvedPath != null) {
-                try { BitmapFactory.decodeFile(resolvedPath) } catch (e: Exception) { null }
+                try {
+                    BitmapUtils.decodeBitmapWithExifOrientation(
+                        resolvedPath,
+                        mirrorHorizontally = false,
+                        globalMirror = false,
+                        maxSide = 1920,
+                    )
+                } catch (e: Exception) { null }
             } else null
         }
         withContext(Dispatchers.Main) {
@@ -2064,29 +2762,17 @@ class PhotoBoothActivity : AppCompatActivity() {
     }
     
     private fun showProceedBackgroundSelectionDialog() {
-        val options = mutableListOf<String>()
-        val actions = mutableListOf<() -> Unit>()
-        
-        // Add default option
-        options.add("Use Default")
-        actions.add {
-            // Remove layout-specific override; fall back to edited default from home editor
-            val bgKey = getProceedBackgroundKey()
-            prefs.edit().remove(bgKey).apply()
-            lifecycleScope.launch { setProceedBackgroundAsync() }
-            Toast.makeText(this, "Background set to default", Toast.LENGTH_SHORT).show()
-        }
-        
-        // Add gallery option
-        options.add("Choose from Gallery")
-        actions.add {
-            openGalleryForProceedBackground()
-        }
-        
         AlertDialog.Builder(this)
-            .setTitle("Change Proceed Background")
-            .setItems(options.toTypedArray()) { _, which ->
-                actions[which].invoke()
+            .setTitle("Change Background")
+            .setItems(arrayOf("Default Image", "Choose from Gallery")) { _, which ->
+                when (which) {
+                    0 -> {
+                        prefs.edit().remove(getProceedBackgroundKey()).apply()
+                        lifecycleScope.launch { setProceedBackgroundAsync() }
+                        Toast.makeText(this, "Background set to default", Toast.LENGTH_SHORT).show()
+                    }
+                    1 -> openGalleryForProceedBackground()
+                }
             }
             .setNegativeButton("Cancel", null)
             .show()
@@ -2116,91 +2802,11 @@ class PhotoBoothActivity : AppCompatActivity() {
     }
     
     private fun showMainMenuDialog() {
-        val options = mutableListOf<String>()
-        val actions = mutableListOf<() -> Unit>()
-        
-        // Add Change Background option - show proceed background dialog if in proceed mode
         if (isShowingProceedBackground) {
-            options.add("Change Proceed Background")
-            actions.add {
-                showProceedBackgroundSelectionDialog()
-            }
+            showProceedBackgroundSelectionDialog()
         } else {
-            options.add("Change Background")
-            actions.add {
-                showBackgroundSelectionDialog()
-            }
+            showBackgroundSelectionDialog()
         }
-        
-        // Add Countdown Time option
-        options.add("Countdown Time")
-        actions.add {
-            showCountdownTimeDialog()
-        }
-        
-        // Add Capture Sound option
-        options.add("Capture Sound")
-        actions.add {
-            showCaptureSoundDialog()
-        }
-        
-        AlertDialog.Builder(this)
-            .setTitle("Menu")
-            .setItems(options.toTypedArray()) { _, which ->
-                actions[which].invoke()
-            }
-            .setNegativeButton("Cancel", null)
-            .show()
-    }
-    
-    private fun showCountdownTimeDialog() {
-        val currentDuration = prefs.getInt(KEY_COUNTDOWN_DURATION, DEFAULT_COUNTDOWN_DURATION)
-        val durations = arrayOf("3 seconds", "5 seconds", "7 seconds", "10 seconds", "Custom")
-        val durationValues = intArrayOf(3, 5, 7, 10, -1)
-        
-        // Find current index (check if it's a preset value)
-        val currentIndex = durationValues.indexOf(currentDuration).takeIf { it >= 0 && it < 4 } ?: 
-            if (currentDuration in 1..60) 4 else 1 // Show custom if it's a custom value, otherwise default to 5
-        
-        AlertDialog.Builder(this)
-            .setTitle("Countdown Time")
-            .setSingleChoiceItems(durations, currentIndex) { dialog, which ->
-                if (which == 4) {
-                    // Custom option selected
-                    dialog.dismiss()
-                    showCustomCountdownDialog()
-                } else {
-                    prefs.edit().putInt(KEY_COUNTDOWN_DURATION, durationValues[which]).apply()
-                    Toast.makeText(this, "Countdown time set to ${durations[which]}", Toast.LENGTH_SHORT).show()
-                    dialog.dismiss()
-                }
-            }
-            .setNegativeButton("Cancel", null)
-            .show()
-    }
-    
-    private fun showCustomCountdownDialog() {
-        val currentDuration = prefs.getInt(KEY_COUNTDOWN_DURATION, DEFAULT_COUNTDOWN_DURATION)
-        val input = EditText(this)
-        input.inputType = android.text.InputType.TYPE_CLASS_NUMBER
-        input.setText(if (currentDuration in 1..60) currentDuration.toString() else "")
-        input.hint = "Enter seconds (1-60)"
-        
-        AlertDialog.Builder(this)
-            .setTitle("Custom Countdown Time")
-            .setView(input)
-            .setPositiveButton("Set") { dialog, _ ->
-                val value = input.text.toString().toIntOrNull()
-                if (value != null && value in 1..60) {
-                    prefs.edit().putInt(KEY_COUNTDOWN_DURATION, value).apply()
-                    Toast.makeText(this, "Countdown time set to $value seconds", Toast.LENGTH_SHORT).show()
-                } else {
-                    Toast.makeText(this, "Please enter a value between 1 and 60", Toast.LENGTH_SHORT).show()
-                }
-                dialog.dismiss()
-            }
-            .setNegativeButton("Cancel", null)
-            .show()
     }
     
     private fun showCaptureSoundDialog() {
@@ -2294,51 +2900,20 @@ class PhotoBoothActivity : AppCompatActivity() {
     
     
     private fun showBackgroundSelectionDialog() {
-        val options = mutableListOf<String>()
-        val actions = mutableListOf<() -> Unit>()
-        
-        // Add default option for current layout
-        options.add("Default Image")
-        actions.add {
-            // Remove layout-specific override; fall back to edited default from home editor
-            val bgKey = getBackgroundKey()
-            prefs.edit().remove(bgKey).apply()
-            loadBackground()
-            Toast.makeText(this, "Background set to default", Toast.LENGTH_SHORT).show()
-        }
-        
-        // Add default option for all layouts
-        options.add("Default Image (All Layouts)")
-        actions.add {
-            // Remove all layout-specific overrides
-            prefs.edit()
-                .remove(KEY_TAKEPHOTO_BG_SOLO)
-                .remove(KEY_TAKEPHOTO_BG_CLASSIC)
-                .remove(KEY_TAKEPHOTO_BG_TWIN)
-                .remove(KEY_TAKEPHOTO_BG_TRIO)
-                .apply()
-            loadBackground()
-            Toast.makeText(this, "Background set to default for all layouts", Toast.LENGTH_SHORT).show()
-        }
-        
-        // Add gallery option for current layout
-        options.add("Choose from Gallery")
-        actions.add {
-            applyBackgroundToAllLayouts = false
-            openGallery()
-        }
-        
-        // Add gallery option for all layouts
-        options.add("Choose from Gallery (All Layouts)")
-        actions.add {
-            applyBackgroundToAllLayouts = true
-            openGallery()
-        }
-        
         AlertDialog.Builder(this)
             .setTitle("Change Background")
-            .setItems(options.toTypedArray()) { _, which ->
-                actions[which].invoke()
+            .setItems(arrayOf("Default Image", "Choose from Gallery")) { _, which ->
+                when (which) {
+                    0 -> {
+                        prefs.edit().remove(getBackgroundKey()).apply()
+                        loadBackground()
+                        Toast.makeText(this, "Background set to default", Toast.LENGTH_SHORT).show()
+                    }
+                    1 -> {
+                        applyBackgroundToAllLayouts = false
+                        openGallery()
+                    }
+                }
             }
             .setNegativeButton("Cancel", null)
             .show()
@@ -2398,14 +2973,20 @@ class PhotoBoothActivity : AppCompatActivity() {
     
     private fun loadUploadedImages() {
         if (!isSequentialMode) return
-        
-        for (i in 0 until totalPhotos) {
-            val key = "${KEY_UPLOADED_IMAGE_PREFIX}${layoutMode}_${i + 1}"
-            val imagePath = uploadedImagesPrefs.getString(key, null)
-            if (imagePath != null && File(imagePath).exists()) {
-                uploadedImagePaths[i] = imagePath
-                displayUploadedImage(i, imagePath)
+        lifecycleScope.launch {
+            val pending = withContext(Dispatchers.IO) {
+                buildList {
+                    for (i in 0 until totalPhotos) {
+                        val key = "${KEY_UPLOADED_IMAGE_PREFIX}${layoutMode}_${i + 1}"
+                        val imagePath = uploadedImagesPrefs.getString(key, null)
+                        if (imagePath != null && File(imagePath).exists()) {
+                            uploadedImagePaths[i] = imagePath
+                            add(i to imagePath)
+                        }
+                    }
+                }
             }
+            pending.forEach { (i, path) -> displayUploadedImage(i, path) }
         }
     }
     
@@ -2413,7 +2994,12 @@ class PhotoBoothActivity : AppCompatActivity() {
         val capturedImageView = sequentialCapturedImages[quadrantIndex]
         if (capturedImageView != null) {
             try {
-                val bitmap = BitmapFactory.decodeFile(imagePath)
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeFile(imagePath, bounds)
+                val opts = BitmapFactory.Options().apply {
+                    inSampleSize = BitmapUtils.decodeSampleSize(bounds.outWidth, bounds.outHeight, 1280)
+                }
+                val bitmap = BitmapFactory.decodeFile(imagePath, opts)
                 if (bitmap != null) {
                     // Process bitmap based on layout mode
                     val targetAspect = when (layoutMode) {

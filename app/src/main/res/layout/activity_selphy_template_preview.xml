@@ -125,6 +125,23 @@
                 android:layout_gravity="center_horizontal|top"
                 android:gravity="center_horizontal"
                 android:orientation="vertical" />
+
+            <HorizontalScrollView
+                android:id="@+id/templateScroll"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:fillViewport="true"
+                android:overScrollMode="ifContentScrolls"
+                android:scrollbars="none"
+                android:visibility="gone">
+
+                <LinearLayout
+                    android:id="@+id/templateStrip"
+                    android:layout_width="wrap_content"
+                    android:layout_height="match_parent"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal" />
+            </HorizontalScrollView>
         </FrameLayout>
 
         <Button

@@ -2,204 +2,260 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:orientation="vertical"
     android:background="#FFFFFF"
+    android:orientation="vertical"
     android:padding="20dp">
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:orientation="horizontal"
+        android:layout_marginBottom="16dp"
         android:gravity="center_vertical"
-        android:layout_marginBottom="16dp">
+        android:orientation="horizontal">
 
         <Button
             android:id="@+id/backButton"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:background="@drawable/rounded_button_green"
             android:text="Back"
-            android:textColor="#FFFFFF"
-            android:background="@drawable/rounded_button_green" />
+            android:textColor="#FFFFFF" />
 
         <TextView
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:text="Vouchers"
-            android:textSize="24sp"
-            android:textStyle="bold"
-            android:textColor="#000000"
-            android:gravity="center"
             android:layout_marginStart="8dp"
-            android:layout_marginEnd="8dp" />
+            android:layout_marginEnd="8dp"
+            android:layout_weight="1"
+            android:gravity="center"
+            android:text="Payment"
+            android:textColor="#000000"
+            android:textSize="24sp"
+            android:textStyle="bold" />
 
         <View
             android:layout_width="72dp"
             android:layout_height="1dp" />
     </LinearLayout>
 
-    <Switch
-        android:id="@+id/voucherPaymentSwitch"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:text="Enable voucher payment"
-        android:textSize="16sp"
-        android:textColor="#000000"
-        android:paddingTop="8dp"
-        android:paddingBottom="8dp"
-        android:layout_marginBottom="8dp" />
-
-    <TextView
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:text="When enabled, tapping the home screen requires a valid 6-digit voucher code before choosing a layout."
-        android:textSize="13sp"
-        android:textColor="#666666"
-        android:layout_marginBottom="16dp" />
-
-    <TextView
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:text="Generate 6-digit voucher codes and print them on thermal paper with the frame logo."
-        android:textSize="14sp"
-        android:textColor="#666666"
-        android:layout_marginBottom="16dp" />
-
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="horizontal"
-        android:gravity="center_vertical"
-        android:layout_marginBottom="12dp">
-
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="Quantity"
-            android:textColor="#000000"
-            android:textSize="16sp"
-            android:layout_marginEnd="12dp" />
-
-        <Spinner
-            android:id="@+id/quantitySpinner"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1" />
-    </LinearLayout>
-
-    <Button
-        android:id="@+id/generateButton"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:text="Generate Voucher"
-        android:textColor="#FFFFFF"
-        android:textStyle="bold"
-        android:padding="14dp"
-        android:background="@drawable/rounded_button_green"
-        android:layout_marginBottom="8dp" />
-
-    <Button
-        android:id="@+id/selectPrinterButton"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:text="Select Printer"
-        android:textColor="#FFFFFF"
-        android:textStyle="bold"
-        android:padding="14dp"
-        android:background="@drawable/rounded_button_blue"
-        android:layout_marginBottom="8dp" />
-
-    <Button
-        android:id="@+id/printButton"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:text="Print Selected"
-        android:textColor="#FFFFFF"
-        android:textStyle="bold"
-        android:padding="14dp"
-        android:background="@drawable/rounded_button_blue"
-        android:enabled="false"
-        android:layout_marginBottom="8dp" />
-
-    <Button
-        android:id="@+id/printAllUnprintedButton"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:text="Print All Unprinted"
-        android:textColor="#FFFFFF"
-        android:textStyle="bold"
-        android:padding="14dp"
-        android:background="@drawable/rounded_button_blue"
-        android:layout_marginBottom="8dp" />
-
-    <Button
-        android:id="@+id/clearAllButton"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:text="Clear All Vouchers"
-        android:textColor="#FFFFFF"
-        android:textStyle="bold"
-        android:padding="14dp"
-        android:background="@drawable/rounded_button_red"
-        android:layout_marginBottom="16dp" />
-
-    <TextView
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:text="Preview"
-        android:textStyle="bold"
-        android:textColor="#000000"
-        android:textSize="16sp"
-        android:layout_marginBottom="8dp" />
-
-    <ScrollView
+    <androidx.core.widget.NestedScrollView
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
-        android:background="#F5F5F5"
-        android:padding="12dp">
+        android:fillViewport="true"
+        android:overScrollMode="ifContentScrolls">
 
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="vertical"
-            android:gravity="center_horizontal">
+            android:paddingBottom="24dp">
 
-            <ImageView
-                android:id="@+id/previewImage"
+            <Switch
+                android:id="@+id/voucherPaymentSwitch"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:adjustViewBounds="true"
-                android:contentDescription="Voucher print preview"
-                android:background="#FFFFFF" />
+                android:layout_marginBottom="8dp"
+                android:paddingTop="8dp"
+                android:paddingBottom="8dp"
+                android:text="Enable voucher payment"
+                android:textColor="#000000"
+                android:textSize="16sp" />
 
             <TextView
-                android:id="@+id/selectedCodeText"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="No voucher selected"
+                android:layout_marginBottom="16dp"
+                android:text="When enabled, tapping the home screen requires a valid 6-digit voucher code before choosing a layout."
+                android:textColor="#666666"
+                android:textSize="13sp" />
+
+            <Switch
+                android:id="@+id/paymentQrSwitch"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="8dp"
+                android:paddingTop="8dp"
+                android:paddingBottom="8dp"
+                android:text="@string/payment_qr_enable"
+                android:textColor="#000000"
+                android:textSize="16sp" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="4dp"
+                android:text="@string/payment_qr_buttons_title"
+                android:textColor="#000000"
+                android:textSize="15sp"
+                android:textStyle="bold" />
+
+            <LinearLayout
+                android:id="@+id/paymentQrSlotList"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="8dp"
+                android:orientation="vertical" />
+
+            <Button
+                android:id="@+id/layoutPricesButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="8dp"
+                android:background="@drawable/rounded_button_blue"
+                android:text="@string/payment_qr_prices"
+                android:textAllCaps="false"
+                android:textColor="#FFFFFF"
+                android:textSize="15sp" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="16dp"
+                android:text="@string/payment_qr_admin_help"
+                android:textColor="#666666"
+                android:textSize="13sp" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="16dp"
+                android:text="Generate 6-digit voucher codes and print them on thermal paper with the frame logo."
+                android:textColor="#666666"
+                android:textSize="14sp" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="12dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="12dp"
+                    android:text="Quantity"
+                    android:textColor="#000000"
+                    android:textSize="16sp" />
+
+                <Spinner
+                    android:id="@+id/quantitySpinner"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1" />
+            </LinearLayout>
+
+            <Button
+                android:id="@+id/generateButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="8dp"
+                android:background="@drawable/rounded_button_green"
+                android:padding="14dp"
+                android:text="Generate Voucher"
+                android:textColor="#FFFFFF"
+                android:textStyle="bold" />
+
+            <Button
+                android:id="@+id/selectPrinterButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="8dp"
+                android:background="@drawable/rounded_button_blue"
+                android:padding="14dp"
+                android:text="Select Printer"
+                android:textColor="#FFFFFF"
+                android:textStyle="bold" />
+
+            <Button
+                android:id="@+id/printButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="8dp"
+                android:background="@drawable/rounded_button_blue"
+                android:enabled="false"
+                android:padding="14dp"
+                android:text="Print Selected"
+                android:textColor="#FFFFFF"
+                android:textStyle="bold" />
+
+            <Button
+                android:id="@+id/printAllUnprintedButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="8dp"
+                android:background="@drawable/rounded_button_blue"
+                android:padding="14dp"
+                android:text="Print All Unprinted"
+                android:textColor="#FFFFFF"
+                android:textStyle="bold" />
+
+            <Button
+                android:id="@+id/clearAllButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="16dp"
+                android:background="@drawable/rounded_button_red"
+                android:padding="14dp"
+                android:text="Clear All Vouchers"
+                android:textColor="#FFFFFF"
+                android:textStyle="bold" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="8dp"
+                android:text="Preview"
+                android:textColor="#000000"
                 android:textSize="16sp"
-                android:textColor="#333333"
-                android:gravity="center"
-                android:layout_marginTop="12dp" />
+                android:textStyle="bold" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:background="#F5F5F5"
+                android:gravity="center_horizontal"
+                android:orientation="vertical"
+                android:padding="12dp">
+
+                <ImageView
+                    android:id="@+id/previewImage"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:adjustViewBounds="true"
+                    android:background="#FFFFFF"
+                    android:contentDescription="Voucher print preview" />
+
+                <TextView
+                    android:id="@+id/selectedCodeText"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:gravity="center"
+                    android:text="No voucher selected"
+                    android:textColor="#333333"
+                    android:textSize="16sp" />
+            </LinearLayout>
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:layout_marginBottom="8dp"
+                android:text="Recent vouchers"
+                android:textColor="#000000"
+                android:textSize="16sp"
+                android:textStyle="bold" />
+
+            <ListView
+                android:id="@+id/voucherList"
+                android:layout_width="match_parent"
+                android:layout_height="180dp"
+                android:divider="#DDDDDD"
+                android:dividerHeight="1dp"
+                android:nestedScrollingEnabled="true" />
         </LinearLayout>
-    </ScrollView>
-
-    <TextView
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:text="Recent vouchers"
-        android:textStyle="bold"
-        android:textColor="#000000"
-        android:textSize="16sp"
-        android:layout_marginTop="12dp"
-        android:layout_marginBottom="8dp" />
-
-    <ListView
-        android:id="@+id/voucherList"
-        android:layout_width="match_parent"
-        android:layout_height="180dp"
-        android:divider="#DDDDDD"
-        android:dividerHeight="1dp" />
+    </androidx.core.widget.NestedScrollView>
 
 </LinearLayout>
