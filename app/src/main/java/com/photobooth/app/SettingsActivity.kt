@@ -134,6 +134,11 @@ class SettingsActivity : AppCompatActivity() {
             getString(R.string.photo_printer_scan_title),
             getString(R.string.settings_print_photo_printer_subtitle),
         ) { PrintOperatorDialogs.showPhotoPrinterScan(this) }
+        addRow(
+            getString(R.string.selphy_direct_title),
+            getString(R.string.selphy_direct_subtitle),
+            if (SelphyDirectPrint.isEnabled(this)) getString(R.string.settings_print_on) else getString(R.string.settings_print_off),
+        ) { PrintOperatorDialogs.showSelphyDirectPrint(this) { rebuild() } }
         addSwitchRow(
             getString(R.string.settings_print_qr_title),
             getString(R.string.settings_print_qr_subtitle),

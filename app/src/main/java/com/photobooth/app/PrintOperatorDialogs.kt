@@ -37,6 +37,10 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
 import java.text.SimpleDateFormat
@@ -349,6 +353,111 @@ object PrintOperatorDialogs {
                     }
                     1 -> showUsbPhotoPrinterScan(activity)
                 }
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    fun showSelphyDirectPrint(activity: AppCompatActivity, onChanged: () -> Unit) {
+        val pad = (16 * activity.resources.displayMetrics.density).toInt()
+        val content = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(pad, pad / 2, pad, 0)
+        }
+        val enabledSwitch = Switch(activity).apply {
+            text = activity.getString(R.string.selphy_direct_enable)
+            isChecked = SelphyDirectPrint.isSwitchedOn(activity)
+        }
+        val hostInput = EditText(activity).apply {
+            hint = activity.getString(R.string.selphy_direct_ip_hint)
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+            setSingleLine()
+            setText(SelphyDirectPrint.host(activity))
+        }
+        val optimizeBox = CheckBox(activity).apply {
+            text = activity.getString(R.string.selphy_direct_optimize)
+            isChecked = SelphyDirectPrint.isOptimizeEnabled(activity)
+        }
+        val statusText = TextView(activity).apply {
+            text = activity.getString(R.string.selphy_direct_help)
+            setPadding(0, pad / 2, 0, 0)
+        }
+        val findButton = Button(activity).apply { text = activity.getString(R.string.selphy_direct_find) }
+        val checkButton = Button(activity).apply { text = activity.getString(R.string.selphy_direct_check) }
+        val buttons = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            addView(findButton, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            addView(checkButton, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        }
+        content.addView(enabledSwitch)
+        content.addView(hostInput)
+        content.addView(optimizeBox)
+        content.addView(buttons)
+        content.addView(statusText)
+
+        findButton.setOnClickListener {
+            statusText.text = activity.getString(R.string.selphy_direct_searching)
+            activity.lifecycleScope.launch {
+                val found = withContext(Dispatchers.IO) {
+                    try {
+                        SelphyCpnpClient.discover()
+                    } catch (_: Exception) {
+                        emptyMap()
+                    }
+                }
+                when (found.size) {
+                    0 -> statusText.text = activity.getString(R.string.selphy_direct_none_found)
+                    1 -> {
+                        hostInput.setText(found.keys.first())
+                        statusText.text = activity.getString(R.string.selphy_direct_found, found.keys.first())
+                    }
+                    else -> {
+                        val hosts = found.keys.toList()
+                        statusText.text = ""
+                        AlertDialog.Builder(activity)
+                            .setTitle(R.string.selphy_direct_find)
+                            .setItems(hosts.map { "$it  (${found[it]})" }.toTypedArray()) { _, which ->
+                                hostInput.setText(hosts[which])
+                                statusText.text = activity.getString(R.string.selphy_direct_found, hosts[which])
+                            }
+                            .show()
+                    }
+                }
+            }
+        }
+        checkButton.setOnClickListener {
+            val host = hostInput.text.toString().trim()
+            if (host.isEmpty()) {
+                statusText.text = activity.getString(R.string.selphy_direct_need_ip)
+                return@setOnClickListener
+            }
+            statusText.text = activity.getString(R.string.selphy_direct_checking)
+            activity.lifecycleScope.launch {
+                statusText.text = withContext(Dispatchers.IO) {
+                    try {
+                        val client = SelphyCpnpClient(host)
+                        val model = client.deviceId()["MDL"] ?: "SELPHY"
+                        val st = client.status()
+                        val state = st.problemMessage() ?: if (st.isIdle) "Ready" else "Busy"
+                        "$model · $state\nPaper: ${st.trayLabel} · Ink: ${st.inkLabel} · Firmware ${st.firmware}"
+                    } catch (e: Exception) {
+                        e.message ?: activity.getString(R.string.selphy_direct_no_reply)
+                    }
+                }
+            }
+        }
+
+        AlertDialog.Builder(activity)
+            .setTitle(R.string.selphy_direct_title)
+            .setView(ScrollView(activity).apply { addView(content) })
+            .setPositiveButton(R.string.selphy_editor_save) { _, _ ->
+                val host = hostInput.text.toString().trim()
+                val enabled = enabledSwitch.isChecked && host.isNotEmpty()
+                if (enabledSwitch.isChecked && host.isEmpty()) {
+                    Toast.makeText(activity, R.string.selphy_direct_need_ip, Toast.LENGTH_LONG).show()
+                }
+                SelphyDirectPrint.save(activity, enabled, host, optimizeBox.isChecked)
+                onChanged()
             }
             .setNegativeButton(android.R.string.cancel, null)
             .show()

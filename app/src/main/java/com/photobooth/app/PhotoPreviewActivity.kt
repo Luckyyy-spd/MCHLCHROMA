@@ -238,6 +238,42 @@ class PhotoPreviewActivity : AppCompatActivity() {
             }
         }
 
+        val onPrintCompleted: () -> Unit = {
+            dismissPrintingProgressOverlay()
+            restorePrintButtonAfterPrinting()
+            recordPhotoPrint(selphyPendingPrintCopies)
+            afterPrintHandleQrFlow(notifyBluetoothPrintOk = false)
+        }
+        val onPrintFailed: (String, Int) -> Unit = { message, toastLength ->
+            dismissPrintingProgressOverlay()
+            selphyQrUploadParallelWaitingForPrint = false
+            pendingQRDialog = false
+            shouldAutoShowQRAfterUpload = false
+            try {
+                uploadingDialog?.dismiss()
+            } catch (_: Exception) {
+            }
+            uploadingDialog = null
+            uploadProgressText = null
+            uploadingDialogTitleText = null
+            restorePrintButtonAfterPrinting()
+            Toast.makeText(this@PhotoPreviewActivity, message, toastLength).show()
+        }
+
+        if (SelphyDirectPrint.isEnabled(this)) {
+            SelphyDirectPrint.launch(
+                activity = this,
+                bitmap = bitmap,
+                copies = copiesToPrint,
+                onCompleted = onPrintCompleted,
+                onProblem = { message ->
+                    Toast.makeText(this@PhotoPreviewActivity, message, Toast.LENGTH_LONG).show()
+                },
+                onFailed = { message -> onPrintFailed(message, Toast.LENGTH_LONG) },
+            )
+            return
+        }
+
         SelphySystemPrintHelper.launch(
             activity = this,
             bitmap = bitmap,
@@ -245,31 +281,8 @@ class PhotoPreviewActivity : AppCompatActivity() {
             maxCopies = maxCopies,
             jobName = jobName,
             documentName = documentName,
-            onCompleted = {
-                dismissPrintingProgressOverlay()
-                restorePrintButtonAfterPrinting()
-                recordPhotoPrint(selphyPendingPrintCopies)
-                afterPrintHandleQrFlow(notifyBluetoothPrintOk = false)
-            },
-            onFailed = {
-                dismissPrintingProgressOverlay()
-                selphyQrUploadParallelWaitingForPrint = false
-                pendingQRDialog = false
-                shouldAutoShowQRAfterUpload = false
-                try {
-                    uploadingDialog?.dismiss()
-                } catch (_: Exception) {
-                }
-                uploadingDialog = null
-                uploadProgressText = null
-                uploadingDialogTitleText = null
-                restorePrintButtonAfterPrinting()
-                Toast.makeText(
-                    this@PhotoPreviewActivity,
-                    "Print was cancelled or did not finish.",
-                    Toast.LENGTH_SHORT
-                ).show()
-            },
+            onCompleted = onPrintCompleted,
+            onFailed = { onPrintFailed("Print was cancelled or did not finish.", Toast.LENGTH_SHORT) },
         )
     }
 
