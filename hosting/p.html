@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="theme-color" content="#0e0d0c">
+    <title>Your Photos</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500&family=Outfit:wght@400;500;600&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --ink: #161412;
+            --paper: #f4efe6;
+            --paper-2: #ebe4d8;
+            --studio: #0e0d0c;
+            --mute: #7a7368;
+            --line: rgba(22, 20, 18, 0.12);
+            --gold: #b08a5c;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        html, body { min-height: 100%; }
+        body {
+            font-family: Outfit, -apple-system, BlinkMacSystemFont, sans-serif;
+            background: var(--studio);
+            color: var(--ink);
+            padding: 28px 16px 40px;
+        }
+        body::before {
+            content: "";
+            position: fixed;
+            inset: 0;
+            pointer-events: none;
+            background:
+                radial-gradient(1200px 500px at 50% -10%, rgba(176, 138, 92, 0.16), transparent 55%),
+                repeating-linear-gradient(90deg, rgba(255,255,255,0.015) 0 1px, transparent 1px 72px);
+        }
+        .frame {
+            position: relative;
+            width: min(440px, 100%);
+            margin: 0 auto;
+        }
+        .sheet {
+            background: var(--paper);
+            border-radius: 4px;
+            padding: 36px 22px 28px;
+            box-shadow: 0 24px 60px rgba(0,0,0,0.45);
+            animation: rise .6s ease both;
+        }
+        .kicker {
+            display: block;
+            text-align: center;
+            letter-spacing: 0.38em;
+            font-size: 10px;
+            font-weight: 600;
+            color: var(--gold);
+            text-transform: uppercase;
+            margin-bottom: 10px;
+        }
+        h1 {
+            font-family: "Cormorant Garamond", Georgia, serif;
+            font-size: 40px;
+            font-weight: 500;
+            text-align: center;
+            letter-spacing: -0.03em;
+            line-height: 0.95;
+            margin-bottom: 10px;
+        }
+        h1 em { font-style: italic; color: var(--gold); }
+        .subtitle {
+            text-align: center;
+            color: var(--mute);
+            font-size: 14px;
+            line-height: 1.5;
+            margin-bottom: 18px;
+        }
+        .status-wrap { text-align: center; margin-bottom: 26px; }
+        .status {
+            display: inline-flex;
+            align-items: center;
+            gap: 10px;
+            padding: 7px 14px;
+            border: 1px solid var(--line);
+            color: var(--mute);
+            font-size: 11px;
+            letter-spacing: 0.12em;
+            text-transform: uppercase;
+            font-weight: 500;
+        }
+        .pulse {
+            width: 7px; height: 7px; border-radius: 50%;
+            background: var(--gold);
+            animation: pulse 1.4s ease-in-out infinite;
+        }
+        .grid {
+            display: grid;
+            grid-template-columns: 1fr;
+            gap: 14px;
+            margin-bottom: 14px;
+        }
+        .card {
+            background: var(--paper-2);
+            padding: 12px 12px 16px;
+        }
+        .label {
+            font-size: 11px;
+            letter-spacing: 0.16em;
+            text-transform: uppercase;
+            font-weight: 600;
+            color: var(--ink);
+            margin-bottom: 10px;
+            text-align: center;
+        }
+        .ph {
+            position: relative;
+            overflow: hidden;
+            width: 100%;
+            aspect-ratio: 2 / 3;
+            max-height: 340px;
+            background: #ddd6c8;
+            margin: 0 auto 12px;
+        }
+        .hero .ph { max-height: 420px; }
+        .ph::after {
+            content: "";
+            position: absolute;
+            inset: 0;
+            transform: translateX(-100%);
+            background: linear-gradient(90deg, transparent, rgba(255,255,255,0.55), transparent);
+            animation: shimmer 1.8s ease-in-out infinite;
+        }
+        .btn-ph {
+            display: block;
+            width: 100%;
+            text-align: center;
+            padding: 11px 12px;
+            background: var(--ink);
+            color: var(--paper);
+            opacity: .35;
+            font-size: 12px;
+            font-weight: 600;
+            letter-spacing: 0.14em;
+            text-transform: uppercase;
+        }
+        .note {
+            text-align: center;
+            color: var(--mute);
+            font-size: 13px;
+            line-height: 1.55;
+            margin-top: 18px;
+        }
+        .checked {
+            text-align: center;
+            color: var(--mute);
+            font-size: 11px;
+            letter-spacing: 0.08em;
+            margin-top: 10px;
+            min-height: 14px;
+        }
+        .refresh {
+            display: block;
+            margin: 14px auto 0;
+            padding: 11px 22px;
+            border: 1px solid var(--ink);
+            background: transparent;
+            color: var(--ink);
+            font: inherit;
+            font-size: 12px;
+            font-weight: 600;
+            letter-spacing: 0.14em;
+            text-transform: uppercase;
+            cursor: pointer;
+        }
+        .refresh:hover { background: var(--ink); color: var(--paper); }
+        .footer {
+            margin-top: 26px;
+            padding-top: 16px;
+            border-top: 1px solid var(--line);
+            text-align: center;
+            color: var(--mute);
+            font-size: 12px;
+        }
+        .footer a { color: var(--ink); text-decoration: none; border-bottom: 1px solid var(--gold); }
+        .message { display: none; text-align: center; padding: 20px 8px 6px; }
+        .message h2 {
+            font-family: "Cormorant Garamond", Georgia, serif;
+            font-size: 32px;
+            font-weight: 500;
+            margin-bottom: 10px;
+        }
+        .message p { color: var(--mute); font-size: 14px; line-height: 1.5; }
+        .show { display: block; }
+        .hide { display: none; }
+
+        @keyframes shimmer { to { transform: translateX(100%); } }
+        @keyframes pulse { 0%, 100% { opacity: .35; transform: scale(.85); } 50% { opacity: 1; transform: scale(1.15); } }
+        @keyframes rise { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+        @media (max-width: 420px) {
+            h1 { font-size: 34px; }
+            .sheet { padding: 28px 16px 22px; }
+        }
+        @media (prefers-reduced-motion: reduce) {
+            .sheet, .pulse, .ph::after { animation: none; }
+        }
+    </style>
+</head>
+<body>
+    <div class="frame">
+        <div class="sheet">
+            <div id="pending">
+                <span class="kicker">Photobooth</span>
+                <h1>Your photos<br>are <em>on the way</em></h1>
+                <p class="subtitle">They're still uploading from the booth.<br>This page opens them automatically.</p>
+                <div class="status-wrap">
+                    <span class="status"><span class="pulse"></span><span>Uploading</span></span>
+                </div>
+
+                <article class="card hero">
+                    <p class="label">Colored</p>
+                    <div class="ph"></div>
+                    <span class="btn-ph">Download</span>
+                </article>
+                <div class="grid">
+                    <article class="card">
+                        <p class="label">Black &amp; White</p>
+                        <div class="ph"></div>
+                        <span class="btn-ph">Download</span>
+                    </article>
+                </div>
+
+                <p class="note">Keep this page open. It refreshes by itself the moment your photos are ready.</p>
+                <p class="checked" id="checked"></p>
+            </div>
+
+            <div id="expired" class="message">
+                <span class="kicker">Photobooth</span>
+                <h2>Photos not available</h2>
+                <p>This link may have expired, or the booth hasn't been able to upload your photos yet. Please ask the booth attendant for help.</p>
+                <button class="refresh" onclick="location.reload()">Try again</button>
+            </div>
+
+            <div id="invalid" class="message">
+                <span class="kicker">Photobooth</span>
+                <h2>Link not recognised</h2>
+                <p>Please scan the QR code from the booth again.</p>
+            </div>
+
+            <div class="footer">
+                Copyright &copy; <a href="https://lancesamaniego.xyz" target="_blank" rel="noopener">lancesamaniego.xyz</a>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        (function () {
+            var POLL_MS = 8000;
+            var EXPIRED_AFTER_MS = 3 * 24 * 60 * 60 * 1000;
+
+            var match = location.pathname.match(/\/p\/([A-Za-z0-9_-]{6,64})\/?$/);
+            if (!match) { show('invalid'); return; }
+            var id = match[1];
+
+            // Session ids start with the capture time in base36 (see QrUploadQueue.newSessionId).
+            var createdMs = parseInt(id.slice(0, id.length - 6), 36);
+            var bucket = null;
+
+            function show(which) {
+                document.getElementById('pending').classList.toggle('hide', which !== 'pending');
+                ['expired', 'invalid'].forEach(function (k) {
+                    document.getElementById(k).classList.toggle('show', k === which);
+                });
+            }
+
+            function manifestUrl() {
+                var path = encodeURIComponent('photobooth/sessions/' + id + '.js');
+                return 'https://firebasestorage.googleapis.com/v0/b/' + bucket + '/o/' + path + '?alt=media&t=' + Date.now();
+            }
+
+            // Loaded as a <script> (not fetch) so no Storage CORS setup is needed.
+            function check() {
+                window.PB_SESSION = undefined;
+                var s = document.createElement('script');
+                s.src = manifestUrl();
+                s.onload = function () {
+                    s.remove();
+                    if (window.PB_SESSION && window.PB_SESSION.pageUrl) {
+                        location.replace(window.PB_SESSION.pageUrl);
+                    } else {
+                        retry();
+                    }
+                };
+                s.onerror = function () { s.remove(); retry(); };
+                document.head.appendChild(s);
+            }
+
+            function retry() {
+                if (!isNaN(createdMs) && Date.now() - createdMs > EXPIRED_AFTER_MS) {
+                    show('expired');
+                    return;
+                }
+                document.getElementById('checked').textContent =
+                    'Last checked ' + new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+                setTimeout(check, POLL_MS);
+            }
+
+            fetch('/__/firebase/init.json')
+                .then(function (r) { return r.json(); })
+                .then(function (cfg) {
+                    bucket = cfg.storageBucket;
+                    if (!bucket) throw new Error('no bucket');
+                    check();
+                })
+                .catch(function () { show('expired'); });
+        })();
+    </script>
+</body>
+</html>

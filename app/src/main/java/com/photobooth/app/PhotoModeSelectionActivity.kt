@@ -10,6 +10,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
+import android.graphics.Typeface
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -17,6 +18,7 @@ import android.provider.MediaStore
 import android.view.View
 import android.view.ViewGroup
 import android.widget.ArrayAdapter
+import android.widget.AutoCompleteTextView
 import android.widget.FrameLayout
 import android.widget.ImageButton
 import android.widget.ImageView
@@ -37,7 +39,10 @@ import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
 import java.io.InputStream
+import java.util.Locale
+import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 class PhotoModeSelectionActivity : AppCompatActivity() {
     private lateinit var rootLayout: ConstraintLayout
@@ -78,6 +83,13 @@ class PhotoModeSelectionActivity : AppCompatActivity() {
         const val EXTRA_ADMIN_OPEN = "admin_open"
         const val ADMIN_OPEN_QUADRANTS = "quadrants"
         const val ADMIN_OPEN_SLOTS = "slots"
+
+        private const val SHOWCASE_ASSET_W = 800
+        private const val SHOWCASE_ASSET_H = 1340
+        private const val SHOWCASE_CARD_H = 1222
+        private const val SHOWCASE_BORDER_PX = 3
+        private const val SHOWCASE_LABEL_TEXT_PX = 62f
+        private const val SHOWCASE_LABEL_BASELINE_Y = 1308f
 
         @JvmStatic
         fun readPrintOutputMode(prefs: SharedPreferences): String =
@@ -641,27 +653,25 @@ class PhotoModeSelectionActivity : AppCompatActivity() {
             val templateId = readCanonSelphyChooserSlot(idx)
             lifecycleScope.launch {
                 val raw = resolveCanonSelphyChooserThumbnailBitmap(templateId)
-                // 4R showcase pages are wider than receipt strips; letterbox so on-screen
-                // card size/margins match receipt chooser tiles in the same 2×2 cells.
-                val bitmap = raw?.let { letterboxCanonChooserThumbnailToMatchReceipt(it) }
-                if (bitmap != null && raw != null && bitmap !== raw && !raw.isRecycled) {
+                val presented = raw?.let { presentCanonSelphyChooserThumbnail(templateId, it) }
+                if (presented != null && raw != null && presented !== raw && !raw.isRecycled) {
                     raw.recycle()
                 }
                 withContext(Dispatchers.Main) {
                     if (!isFinishing && gen == canonSelphyThumbLoadGeneration) {
-                        if (bitmap == null) {
+                        if (presented == null) {
                             imageView.setImageDrawable(null)
                             return@withContext
                         }
                         imageView.adjustViewBounds = true
                         imageView.scaleType = ImageView.ScaleType.FIT_CENTER
-                        imageView.setImageBitmap(bitmap)
+                        imageView.setImageBitmap(presented)
                         imageView.visibility = View.VISIBLE
                         imageView.post {
                             if (isFinishing || gen != canonSelphyThumbLoadGeneration) return@post
                             applyPositionOffsetToPreviewImage(canonPreviewPositionLayoutKey(templateId), imageView)
                         }
-                    } else bitmap?.recycle()
+                    } else presented?.recycle()
                 }
             }
         }
@@ -671,10 +681,13 @@ class PhotoModeSelectionActivity : AppCompatActivity() {
      * Receipt chooser assets are narrow strips, so FIT_CENTER leaves side/gap margins.
      * Selphy layout_*.png pages fill the cell and look too big. Draw the page smaller
      * on a transparent canvas so the visible card matches receipt footprint.
+     *
+     * @param verticalBias 0 = top, 0.5 = center, 1 = bottom
      */
     private fun letterboxCanonChooserThumbnailToMatchReceipt(
         src: Bitmap,
         contentScale: Float = 0.90f,
+        verticalBias: Float = 0.5f,
     ): Bitmap {
         val scale = contentScale.coerceIn(0.55f, 1f)
         if (scale >= 0.999f || src.width <= 0 || src.height <= 0) return src
@@ -684,10 +697,154 @@ class PhotoModeSelectionActivity : AppCompatActivity() {
         val dw = src.width * scale
         val dh = src.height * scale
         val left = (src.width - dw) / 2f
-        val top = (src.height - dh) / 2f
+        val freeY = (src.height - dh).coerceAtLeast(0f)
+        val top = freeY * verticalBias.coerceIn(0f, 1f)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
         canvas.drawBitmap(src, null, RectF(left, top, left + dw, top + dh), paint)
         return out
+    }
+
+    /** Live custom templates get a black card border + ALL CAPS name like bundled showcase assets. */
+    private fun shouldDecorateCustomChooserThumbnail(templateId: Int): Boolean {
+        if (!CanonSelphyLayoutRegistry.isCustomLayoutId(templateId)) return false
+        if (isCanonSelphyPreviewRaw(templateId)) return true
+        val path = layoutPreviewImagesPrefs.getString(canonSelphyPreviewPrefsKey(templateId), null)
+        return path.isNullOrBlank() || !File(path).exists()
+    }
+
+    private fun presentCanonSelphyChooserThumbnail(templateId: Int, src: Bitmap): Bitmap {
+        val decorated = if (shouldDecorateCustomChooserThumbnail(templateId)) {
+            val name = CanonSelphyLayoutRegistry.chooserDisplayLabel(this, templateId)
+                .uppercase(Locale.US)
+            decorateCustomChooserThumbnail(
+                src,
+                name,
+                typefaceFromChooserLabelFamily(readCanonSelphyChooserLabelFont(templateId)),
+            )
+        } else {
+            src
+        }
+        // Decorated custom cards use the bundled asset frame, so letterbox them identically.
+        val letterboxed = letterboxCanonChooserThumbnailToMatchReceipt(decorated)
+        if (decorated !== src && letterboxed !== decorated && !decorated.isRecycled) {
+            decorated.recycle()
+        }
+        return letterboxed
+    }
+
+    /**
+     * Renders into the same 800×1340 frame as bundled `layout_*.png`: card 800×1222 with a 3px
+     * border, ALL CAPS label in the band below (cap height ~44px, bottom at ~y=1308).
+     */
+    private fun decorateCustomChooserThumbnail(
+        page: Bitmap,
+        labelUpper: String,
+        typeface: Typeface,
+    ): Bitmap {
+        val outW = SHOWCASE_ASSET_W
+        val outH = SHOWCASE_ASSET_H
+        val cardH = SHOWCASE_CARD_H
+        val stroke = SHOWCASE_BORDER_PX
+        val out = Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(out)
+        canvas.drawColor(Color.TRANSPARENT)
+
+        val innerL = stroke.toFloat()
+        val innerT = stroke.toFloat()
+        val innerR = (outW - stroke).toFloat()
+        val innerB = (cardH - stroke).toFloat()
+        val innerW = innerR - innerL
+        val innerH = innerB - innerT
+        val fit = min(innerW / page.width, innerH / page.height)
+        val dw = page.width * fit
+        val dh = page.height * fit
+        val dl = innerL + (innerW - dw) / 2f
+        val dt = innerT + (innerH - dh) / 2f
+        canvas.drawBitmap(
+            page,
+            null,
+            RectF(dl, dt, dl + dw, dt + dh),
+            Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG),
+        )
+
+        val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = stroke.toFloat()
+            color = Color.BLACK
+        }
+        val half = stroke / 2f
+        canvas.drawRect(half, half, outW - half, cardH - half, borderPaint)
+
+        val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.BLACK
+            this.typeface = Typeface.create(typeface, Typeface.BOLD)
+            textAlign = Paint.Align.CENTER
+            textSize = SHOWCASE_LABEL_TEXT_PX
+        }
+        val maxTextW = outW * 0.92f
+        while (textPaint.measureText(labelUpper) > maxTextW && textPaint.textSize > 20f) {
+            textPaint.textSize -= 1f
+        }
+        canvas.drawText(labelUpper, outW / 2f, SHOWCASE_LABEL_BASELINE_Y, textPaint)
+        return out
+    }
+
+    private fun canonSelphyChooserLabelFontKey(layoutId: Int) = "canon_selphy_label_font_$layoutId"
+
+    private fun readCanonSelphyChooserLabelFont(layoutId: Int): String =
+        layoutPreviewImagesPrefs.getString(canonSelphyChooserLabelFontKey(layoutId), "sans") ?: "sans"
+
+    private fun writeCanonSelphyChooserLabelFont(layoutId: Int, family: String) {
+        layoutPreviewImagesPrefs.edit().putString(canonSelphyChooserLabelFontKey(layoutId), family).apply()
+    }
+
+    private fun typefaceFromChooserLabelFamily(family: String): Typeface =
+        try {
+            when {
+                family.startsWith("file:") -> Typeface.createFromFile(family.removePrefix("file:"))
+                family.startsWith("system:") -> Typeface.createFromFile(family.removePrefix("system:"))
+                family == "sans" -> Typeface.SANS_SERIF
+                family == "serif" -> Typeface.SERIF
+                family == "mono" -> Typeface.MONOSPACE
+                else -> Typeface.DEFAULT
+            }
+        } catch (_: Exception) {
+            Typeface.DEFAULT
+        }
+
+    private fun availableChooserLabelFonts(currentFamily: String): List<Pair<String, String>> {
+        val list = mutableListOf(
+            "Default" to "default",
+            "Sans-serif" to "sans",
+            "Serif" to "serif",
+            "Monospace" to "mono",
+        )
+        if (currentFamily.startsWith("file:")) {
+            val f = File(currentFamily.removePrefix("file:"))
+            if (f.exists()) list.add("Custom: ${f.name}" to currentFamily)
+        }
+        if (Build.VERSION.SDK_INT >= 29) {
+            try {
+                @Suppress("NewApi")
+                android.graphics.fonts.SystemFonts.getAvailableFonts()?.forEach { font ->
+                    try {
+                        @Suppress("NewApi")
+                        val file = font.file
+                        if (file != null && file.exists()) {
+                            list.add(file.nameWithoutExtension to "system:${file.absolutePath}")
+                        }
+                    } catch (_: Exception) {
+                    }
+                }
+            } catch (_: Exception) {
+            }
+        } else {
+            File("/system/fonts").listFiles()
+                ?.filter { it.name.endsWith(".ttf") || it.name.endsWith(".otf") }
+                ?.sortedBy { it.name.lowercase() }
+                ?.forEach { list.add(it.nameWithoutExtension to "system:${it.absolutePath}") }
+        }
+        return list.distinctBy { it.second }
     }
 
     /** Raw template → custom gallery path → default `assets/layout_*.png` → compositor wireframe. */
@@ -1626,6 +1783,13 @@ class PhotoModeSelectionActivity : AppCompatActivity() {
             useRawCanonSelphyPreviewImage(layoutId)
         }
 
+        if (CanonSelphyLayoutRegistry.isCustomLayoutId(layoutId) || isCanonSelphyPreviewRaw(layoutId)) {
+            options.add(getString(R.string.canon_selphy_preview_label_font))
+            actions.add {
+                showCanonSelphyChooserLabelFontDialog(layoutId, layoutName)
+            }
+        }
+
         if (existingPath != null && File(existingPath).exists()) {
             options.add("Preview")
             actions.add {
@@ -1643,6 +1807,60 @@ class PhotoModeSelectionActivity : AppCompatActivity() {
                 actions[which].invoke()
             }
             .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun showCanonSelphyChooserLabelFontDialog(layoutId: Int, layoutName: String) {
+        var family = readCanonSelphyChooserLabelFont(layoutId)
+        val density = resources.displayMetrics.density
+        val pad = (16 * density).toInt()
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(pad, (8 * density).toInt(), pad, 0)
+        }
+        val allFonts = availableChooserLabelFonts(family).sortedBy { it.first.lowercase(Locale.US) }
+        val displayNames = allFonts.map { it.first }.toTypedArray()
+        val storageKeys = allFonts.map { it.second }.toTypedArray()
+        val preview = TextView(this).apply {
+            text = layoutName.uppercase(Locale.US)
+            textSize = 18f
+            setTextColor(Color.BLACK)
+            typeface = Typeface.create(typefaceFromChooserLabelFamily(family), Typeface.BOLD)
+            setPadding(0, 0, 0, (12 * density).toInt())
+        }
+        container.addView(preview)
+        val input = AutoCompleteTextView(this).apply {
+            setText(
+                when {
+                    family.startsWith("file:") -> "Custom: ${File(family.removePrefix("file:")).name}"
+                    else -> allFonts.find { it.second == family }?.first ?: family
+                },
+            )
+            hint = getString(R.string.canon_selphy_preview_label_font_hint)
+            threshold = 0
+            setPadding((8 * density).toInt(), (8 * density).toInt(), (8 * density).toInt(), (8 * density).toInt())
+            setDropDownHeight((320 * density).toInt())
+            setAdapter(ArrayAdapter(this@PhotoModeSelectionActivity, android.R.layout.simple_dropdown_item_1line, displayNames))
+            setOnFocusChangeListener { _, hasFocus -> if (hasFocus) post { showDropDown() } }
+            setOnClickListener { post { showDropDown() } }
+            setOnItemClickListener { _, _, position, _ ->
+                family = storageKeys[position]
+                preview.typeface = Typeface.create(typefaceFromChooserLabelFamily(family), Typeface.BOLD)
+            }
+        }
+        container.addView(input)
+        AlertDialog.Builder(this)
+            .setTitle(getString(R.string.canon_selphy_preview_label_font_title, layoutName))
+            .setView(container)
+            .setPositiveButton(android.R.string.ok) { _, _ ->
+                val typed = input.text?.toString()?.trim().orEmpty()
+                val matched = allFonts.find { it.first.equals(typed, ignoreCase = true) }
+                if (matched != null) family = matched.second
+                writeCanonSelphyChooserLabelFont(layoutId, family)
+                refreshCanonSelphyChooserThumbnailBitmaps()
+                Toast.makeText(this, R.string.canon_selphy_preview_label_font_saved, Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton(android.R.string.cancel, null)
             .show()
     }
 

@@ -28,7 +28,7 @@ object DownloadPageGenerator {
         loopUrl: String? = null,
     ): String {
         val expirySeconds = expiryDays * 24 * 60 * 60
-        val hasMotion = !gifUrl.isNullOrBlank() || !loopUrl.isNullOrBlank()
+        val motionCount = listOf(gifUrl, loopUrl).count { !it.isNullOrBlank() }
         return """
 <!DOCTYPE html>
 <html lang="en">
@@ -173,7 +173,7 @@ object DownloadPageGenerator {
         }
         .grid {
             display: grid;
-            grid-template-columns: ${if (hasMotion) "1fr 1fr" else "1fr"};
+            grid-template-columns: ${if (motionCount >= 2) "1fr 1fr" else "1fr"};
             gap: 14px;
             margin-bottom: 14px;
         }
@@ -196,7 +196,6 @@ object DownloadPageGenerator {
         .preview-image {
             width: 100%;
             height: auto;
-            max-height: 420px;
             object-fit: contain;
             display: block;
             background: #ddd6c8;
@@ -278,12 +277,14 @@ object DownloadPageGenerator {
                     <a href="$coloredUrl" download class="download-btn">Download</a>
                 </article>
 
+                <article class="hero card">
+                    <p class="label">Black &amp; White</p>
+                    <a href="$bwUrl" target="_blank"><img src="$bwUrl" alt="Black and White Photo" class="preview-image" /></a>
+                    <a href="$bwUrl" download class="download-btn">Download</a>
+                </article>
+
+                ${if (motionCount > 0) """
                 <div class="grid">
-                    <article class="card">
-                        <p class="label">Black &amp; White</p>
-                        <a href="$bwUrl" target="_blank"><img src="$bwUrl" alt="Black and White Photo" class="preview-image" /></a>
-                        <a href="$bwUrl" download class="download-btn">Download</a>
-                    </article>
                     ${if (!gifUrl.isNullOrBlank()) """
                     <article class="card">
                         <p class="label">GIF / Boomerang</p>
@@ -291,14 +292,14 @@ object DownloadPageGenerator {
                         <a href="$gifUrl" download class="download-btn">Download</a>
                     </article>
                     """ else ""}
+                    ${if (!loopUrl.isNullOrBlank()) """
+                    <article class="card">
+                        <p class="label">Loop</p>
+                        <a href="$loopUrl" target="_blank"><img src="$loopUrl" alt="Loop" class="preview-image" /></a>
+                        <a href="$loopUrl" download class="download-btn">Download</a>
+                    </article>
+                    """ else ""}
                 </div>
-
-                ${if (!loopUrl.isNullOrBlank()) """
-                <article class="card span">
-                    <p class="label">Loop</p>
-                    <a href="$loopUrl" target="_blank"><img src="$loopUrl" alt="Loop" class="preview-image" /></a>
-                    <a href="$loopUrl" download class="download-btn">Download</a>
-                </article>
                 """ else ""}
 
                 <div class="footer">

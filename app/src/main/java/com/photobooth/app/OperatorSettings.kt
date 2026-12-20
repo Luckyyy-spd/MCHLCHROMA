@@ -61,8 +61,14 @@ object OperatorSettings {
         prefs(context).edit().putBoolean(KEY_KIOSK_LOCK, enabled).apply()
     }
 
+    /**
+     * Test mode (simulated 4R print, no printer). While this is false the Settings switch is hidden and any
+     * previously saved "on" value is ignored. Set to false again for production builds.
+     */
+    const val TEST_MODE_AVAILABLE = true
+
     fun isTestMode(context: Context): Boolean =
-        prefs(context).getBoolean(KEY_TEST_MODE, false)
+        TEST_MODE_AVAILABLE && prefs(context).getBoolean(KEY_TEST_MODE, false)
 
     fun setTestMode(context: Context, enabled: Boolean) {
         prefs(context).edit().putBoolean(KEY_TEST_MODE, enabled).apply()

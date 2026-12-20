@@ -268,10 +268,13 @@ class SelphyTemplateEditorActivity : AppCompatActivity() {
 
     private fun editorLayoutSpinnerItems(): List<Pair<Int, String>> {
         val builtIn = CanonSelphyLayoutRegistry.chooserEntriesByDisplayNumber.map { e ->
-            e.id to getString(
-                R.string.selphy_editor_layout_spinner_item,
-                CanonSelphyLayoutRegistry.editorChooserDisplayNumber(e.id).toString(),
-            )
+            e.id to (
+                CanonSelphyLayoutRegistry.builtInNameOverride(this, e.id)
+                    ?: getString(
+                        R.string.selphy_editor_layout_spinner_item,
+                        CanonSelphyLayoutRegistry.editorChooserDisplayNumber(e.id).toString(),
+                    )
+                )
         }
         val custom = SelphyCustomLayoutStore.list(this).map { it.id to it.name }
         return builtIn + custom
@@ -297,13 +300,15 @@ class SelphyTemplateEditorActivity : AppCompatActivity() {
     }
 
     private fun showLayoutMoreMenu(anchor: View) {
+        val custom = isEditingCustomLayout()
         PopupMenu(this, anchor).apply {
             menu.add(0, MENU_NEW_LAYOUT, 0, R.string.selphy_editor_new_layout)
-            menu.add(0, MENU_DELETE_LAYOUT, 1, R.string.selphy_editor_delete_layout).isEnabled =
-                isEditingCustomLayout()
+            menu.add(0, MENU_RENAME_LAYOUT, 1, R.string.selphy_editor_rename_layout)
+            menu.add(0, MENU_DELETE_LAYOUT, 2, R.string.selphy_editor_delete_layout).isEnabled = custom
             setOnMenuItemClickListener { item ->
                 when (item.itemId) {
                     MENU_NEW_LAYOUT -> createNewLayout()
+                    MENU_RENAME_LAYOUT -> renameCurrentLayout()
                     MENU_DELETE_LAYOUT -> deleteCurrentLayout()
                 }
                 true
@@ -454,6 +459,36 @@ class SelphyTemplateEditorActivity : AppCompatActivity() {
                         R.string.selphy_editor_layout_created_not_on_grid
                     },
                 )
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    private fun renameCurrentLayout() {
+        val custom = isEditingCustomLayout()
+        val currentName = if (custom) {
+            SelphyCustomLayoutStore.find(this, editingLayoutId)?.name
+        } else {
+            CanonSelphyLayoutRegistry.builtInNameOverride(this, editingLayoutId)
+        } ?: CanonSelphyLayoutRegistry.chooserDisplayLabel(this, editingLayoutId)
+        val input = EditText(this).apply {
+            setHint(R.string.selphy_editor_layout_name_hint)
+            setText(currentName)
+            setSelection(text.length)
+        }
+        AlertDialog.Builder(this)
+            .setTitle(R.string.selphy_editor_rename_layout_title)
+            .setView(input)
+            .setPositiveButton(R.string.selphy_editor_save) { _, _ ->
+                val ok = if (custom) {
+                    SelphyCustomLayoutStore.rename(this, editingLayoutId, input.text.toString())
+                } else {
+                    CanonSelphyLayoutRegistry.renameBuiltIn(this, editingLayoutId, input.text.toString())
+                }
+                if (ok) {
+                    refreshLayoutSpinner(editingLayoutId)
+                    toast(R.string.selphy_editor_layout_renamed)
+                }
             }
             .setNegativeButton(android.R.string.cancel, null)
             .show()
@@ -1605,11 +1640,14 @@ class SelphyTemplateEditorActivity : AppCompatActivity() {
         val ph = pageCanvas.height
         if (pw <= 0 || ph <= 0) return
         val lp = w.layoutParams as FrameLayout.LayoutParams
-        val ew = (lp.width.toFloat() / pw).coerceIn(0.01f, 1f)
-        val eh = (lp.height.toFloat() / ph).coerceIn(0.01f, 1f)
-        val offset = 0.05f
-        val eu = (lp.leftMargin.toFloat() / pw + offset).coerceIn(0f, 1f - ew)
-        val ev = (lp.topMargin.toFloat() / ph + offset).coerceIn(0f, 1f - eh)
+        // Keep a true 1:1 pixel copy of the source cell (no norm round-trip resize).
+        val srcW = lp.width.coerceAtLeast(1).coerceAtMost(pw)
+        val srcH = lp.height.coerceAtLeast(1).coerceAtMost(ph)
+        val offsetPx = max(1, (0.05f * pw).toInt())
+        val maxLeft = (pw - srcW).coerceAtLeast(0)
+        val maxTop = (ph - srcH).coerceAtLeast(0)
+        val newLeft = (lp.leftMargin + offsetPx).coerceIn(0, maxLeft)
+        val newTop = (lp.topMargin + offsetPx).coerceIn(0, maxTop)
         val behind = layerBehindSlots[id] == true
         val kind = layerKindById[id] ?: SelphyCustomTemplateStore.KIND_IMAGE
         val colorArgb = layerColorById[id] ?: SelphyCustomTemplateStore.DEFAULT_GUIDELINE_COLOR
@@ -1625,10 +1663,10 @@ class SelphyTemplateEditorActivity : AppCompatActivity() {
                 newId,
                 SelphyCustomLayoutStore.PHOTO_SLOT_FILE,
                 bitmap = null,
-                width = max(1, (ew * pw).toInt()),
-                height = max(1, (eh * ph).toInt()),
-                marginLeft = (eu * pw).toInt(),
-                marginTop = (ev * ph).toInt(),
+                width = srcW,
+                height = srcH,
+                marginLeft = newLeft,
+                marginTop = newTop,
                 selectAfter = true,
                 behindSlots = true,
                 kind = kind,
@@ -1647,10 +1685,10 @@ class SelphyTemplateEditorActivity : AppCompatActivity() {
                 newId,
                 SelphyCustomTemplateStore.GUIDELINE_FILE,
                 bitmap = null,
-                width = max(1, (ew * pw).toInt()),
-                height = max(1, (eh * ph).toInt()),
-                marginLeft = (eu * pw).toInt(),
-                marginTop = (ev * ph).toInt(),
+                width = srcW,
+                height = srcH,
+                marginLeft = newLeft,
+                marginTop = newTop,
                 selectAfter = true,
                 behindSlots = behind,
                 kind = kind,
@@ -1686,10 +1724,10 @@ class SelphyTemplateEditorActivity : AppCompatActivity() {
             newId,
             newFileName,
             bmp,
-            max(1, (ew * pw).toInt()),
-            max(1, (eh * ph).toInt()),
-            (eu * pw).toInt(),
-            (ev * ph).toInt(),
+            srcW,
+            srcH,
+            newLeft,
+            newTop,
             selectAfter = true,
             behindSlots = behind,
             kind = kind,
@@ -1719,10 +1757,13 @@ class SelphyTemplateEditorActivity : AppCompatActivity() {
         val ph = pageCanvas.height
         if (pw <= 0 || ph <= 0) return
         val lp = w.layoutParams as FrameLayout.LayoutParams
-        val ew = (lp.width.toFloat() / pw).coerceIn(0.01f, 1f)
-        val eh = (lp.height.toFloat() / ph).coerceIn(0.01f, 1f)
-        val mirroredLeft = (1f - (lp.leftMargin.toFloat() / pw) - ew).coerceIn(0f, 1f - ew)
-        val ev = (lp.topMargin.toFloat() / ph).coerceIn(0f, 1f - eh)
+        // Mirror position only — width/height stay a 1:1 pixel copy of the source cell.
+        val srcW = lp.width.coerceAtLeast(1).coerceAtMost(pw)
+        val srcH = lp.height.coerceAtLeast(1).coerceAtMost(ph)
+        val maxLeft = (pw - srcW).coerceAtLeast(0)
+        val maxTop = (ph - srcH).coerceAtLeast(0)
+        val mirroredLeft = (pw - lp.leftMargin - srcW).coerceIn(0, maxLeft)
+        val mirroredTop = lp.topMargin.coerceIn(0, maxTop)
         val sourceIndex = layerPhotoIndexById[id] ?: 0
         val newId = UUID.randomUUID().toString()
         pushUndoState()
@@ -1730,10 +1771,10 @@ class SelphyTemplateEditorActivity : AppCompatActivity() {
             newId,
             SelphyCustomLayoutStore.PHOTO_SLOT_FILE,
             bitmap = null,
-            width = max(1, (ew * pw).toInt()),
-            height = max(1, (eh * ph).toInt()),
-            marginLeft = (mirroredLeft * pw).toInt(),
-            marginTop = (ev * ph).toInt(),
+            width = srcW,
+            height = srcH,
+            marginLeft = mirroredLeft,
+            marginTop = mirroredTop,
             selectAfter = true,
             behindSlots = true,
             kind = SelphyCustomTemplateStore.KIND_PHOTO_SLOT,
@@ -2132,6 +2173,7 @@ class SelphyTemplateEditorActivity : AppCompatActivity() {
         private val EXPORT_SLOT_GREEN = Color.parseColor("#00FF00")
         private const val MENU_NEW_LAYOUT = 1
         private const val MENU_DELETE_LAYOUT = 2
+        private const val MENU_RENAME_LAYOUT = 7
         private const val MENU_NEW_DESIGN = 3
         private const val MENU_COPY_DESIGN = 4
         private const val MENU_RENAME_DESIGN = 5

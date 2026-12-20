@@ -29,3 +29,5 @@ app/google-services.json
 *.aab
 Licenses/
 
+
+.firebase/

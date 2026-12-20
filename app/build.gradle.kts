@@ -14,7 +14,7 @@ android {
         minSdk = 24
         targetSdk = 36
         versionCode = 3
-        versionName = "3.0"
+        versionName = "CHROMA"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -25,6 +25,8 @@ android {
         buildConfigField("String", "IMGBB_API_KEY", "\"${project.findProperty("IMGBB_API_KEY") ?: ""}\"")
         buildConfigField("String", "LICENSE_SECRET_KEY", "\"${project.findProperty("LICENSE_SECRET_KEY") ?: ""}\"")
         buildConfigField("String", "FIREBASE_CUSTOM_DOMAIN", "\"${project.findProperty("FIREBASE_CUSTOM_DOMAIN") ?: ""}\"")
+        // QR landing page base, e.g. "https://photos.example.com/p/". Blank = https://<firebase-project>.web.app/p/
+        buildConfigField("String", "QR_LINK_BASE", "\"${project.findProperty("QR_LINK_BASE") ?: ""}\"")
     }
 
     buildTypes {
@@ -91,4 +93,7 @@ dependencies {
     implementation("com.squareup.okhttp3:logging-interceptor:4.12.0")
     implementation("com.google.code.gson:gson:2.10.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3")
+
+    // Persistent background QR upload queue (survives offline / app restart)
+    implementation("androidx.work:work-runtime-ktx:2.9.1")
 }

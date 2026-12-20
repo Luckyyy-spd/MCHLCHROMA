@@ -264,6 +264,32 @@ class FirebaseStorageHelper {
     }
     
     /**
+     * Uploads raw bytes to an exact path under `photobooth/` with an explicit content type.
+     * Throws on failure so callers (e.g. the background queue) can retry.
+     * @return The (custom-domain-transformed) download URL.
+     */
+    suspend fun uploadBytesAt(
+        path: String,
+        bytes: ByteArray,
+        contentType: String,
+        onProgress: ((done: Long, total: Long) -> Unit)? = null,
+    ): String =
+        withContext(Dispatchers.IO) {
+            val filePath = if (path.startsWith("photobooth/")) path else "photobooth/$path"
+            val ref = storageRef.child(filePath)
+            val metadata = StorageMetadata.Builder()
+                .setContentType(contentType)
+                .setCacheControl("no-cache")
+                .build()
+            val task = ref.putBytes(bytes, metadata)
+            if (onProgress != null) {
+                task.addOnProgressListener { snap -> onProgress(snap.bytesTransferred, snap.totalByteCount) }
+            }
+            task.await()
+            transformUrl(ref.downloadUrl.await().toString())
+        }
+
+    /**
      * Deletes an image from Firebase Storage
      */
     suspend fun deleteImage(fileName: String): Boolean {

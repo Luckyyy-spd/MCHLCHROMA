@@ -167,60 +167,8 @@ class HomeActivity : AppCompatActivity() {
     }
     
     private suspend fun loadWallpaperAsync() {
-        val wallpaperType = prefs.getString(KEY_WALLPAPER_TYPE, "image") ?: "image"
-        val wallpaperPath = prefs.getString(KEY_WALLPAPER_PATH, null)
-        
-        if (wallpaperType == "video" && wallpaperPath != null && File(wallpaperPath).exists()) {
-            withContext(Dispatchers.Main) {
-                try {
-                    splashImage.visibility = View.GONE
-                    splashVideo.visibility = View.VISIBLE
-                    splashVideo.setVideoPath(wallpaperPath)
-                    splashVideo.setOnPreparedListener { mediaPlayer ->
-                        mediaPlayer.isLooping = true
-                        splashVideo.start()
-                    }
-                    splashVideo.setOnCompletionListener { splashVideo.start() }
-                    splashVideo.setOnErrorListener { _, _, _ ->
-                        splashVideo.visibility = View.GONE
-                        splashImage.visibility = View.VISIBLE
-                        val edited = EditedDefaultBackgrounds.getPath(this@HomeActivity, EditedDefaultBackgrounds.HOME)
-                        EditedDefaultBackgrounds.applyToImageView(
-                            splashImage, this@HomeActivity, edited, R.drawable.splash_home
-                        )
-                        true
-                    }
-                } catch (e: Exception) {
-                    splashVideo.visibility = View.GONE
-                    splashImage.visibility = View.VISIBLE
-                    val edited = EditedDefaultBackgrounds.getPath(this@HomeActivity, EditedDefaultBackgrounds.HOME)
-                    EditedDefaultBackgrounds.applyToImageView(
-                        splashImage, this@HomeActivity, edited, R.drawable.splash_home
-                    )
-                }
-            }
-        } else {
-            val resolvedPath = EditedDefaultBackgrounds.resolvePath(
-                this@HomeActivity, wallpaperPath, EditedDefaultBackgrounds.HOME
-            )
-            val bitmap = withContext(Dispatchers.IO) {
-                if (resolvedPath != null) {
-                    try {
-                        BitmapFactory.decodeFile(resolvedPath)
-                    } catch (e: Exception) {
-                        null
-                    }
-                } else null
-            }
-            withContext(Dispatchers.Main) {
-                splashVideo.visibility = View.GONE
-                splashImage.visibility = View.VISIBLE
-                if (bitmap != null) {
-                    splashImage.setImageBitmap(bitmap)
-                } else {
-                    splashImage.setImageResource(R.drawable.splash_home)
-                }
-            }
+        withContext(Dispatchers.Main) {
+            HomeSplashMedia.apply(this@HomeActivity, splashImage, splashVideo, R.drawable.splash_home)
         }
     }
     
@@ -298,41 +246,20 @@ class HomeActivity : AppCompatActivity() {
     private fun setWallpaper(imagePath: String, type: String = "image") {
         lifecycleScope.launch {
             try {
-                if (type == "video") {
-                    withContext(Dispatchers.Main) {
-                        splashImage.visibility = View.GONE
-                        splashVideo.visibility = View.VISIBLE
-                        splashVideo.setVideoPath(imagePath)
-                        splashVideo.setOnPreparedListener { mediaPlayer ->
-                            mediaPlayer.isLooping = true
-                            splashVideo.start()
-                        }
-                        splashVideo.setOnCompletionListener { splashVideo.start() }
-                        splashVideo.setOnErrorListener { _, _, _ ->
-                            Toast.makeText(this@HomeActivity, "Error playing video", Toast.LENGTH_SHORT).show()
-                            true
-                        }
-                    }
-                } else {
-                    val bitmap = withContext(Dispatchers.IO) {
-                        try { BitmapFactory.decodeFile(imagePath) } catch (e: Exception) { null }
-                    }
-                    withContext(Dispatchers.Main) {
-                        splashVideo.visibility = View.GONE
-                        splashImage.visibility = View.VISIBLE
-                        if (bitmap != null) {
-                            splashImage.setImageBitmap(bitmap)
-                        } else {
-                            Toast.makeText(this@HomeActivity, "Error loading image", Toast.LENGTH_SHORT).show()
-                            return@withContext
-                        }
-                    }
+                val mediaType = when (type) {
+                    "video" -> EditedDefaultBackgrounds.TYPE_VIDEO
+                    "gif" -> EditedDefaultBackgrounds.TYPE_GIF
+                    else -> EditedDefaultBackgrounds.TYPE_IMAGE
                 }
+                EditedDefaultBackgrounds.setPath(
+                    this@HomeActivity, EditedDefaultBackgrounds.HOME, imagePath, mediaType
+                )
                 prefs.edit()
                     .putString(KEY_WALLPAPER_PATH, imagePath)
-                    .putString(KEY_WALLPAPER_TYPE, type)
+                    .putString(KEY_WALLPAPER_TYPE, if (type == "video") "video" else "image")
                     .apply()
                 withContext(Dispatchers.Main) {
+                    HomeSplashMedia.apply(this@HomeActivity, splashImage, splashVideo, R.drawable.splash_home)
                     Toast.makeText(this@HomeActivity, "Wallpaper updated", Toast.LENGTH_SHORT).show()
                 }
             } catch (e: Exception) {

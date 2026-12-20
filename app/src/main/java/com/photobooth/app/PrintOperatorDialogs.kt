@@ -452,11 +452,16 @@ object PrintOperatorDialogs {
             .setView(ScrollView(activity).apply { addView(content) })
             .setPositiveButton(R.string.selphy_editor_save) { _, _ ->
                 val host = hostInput.text.toString().trim()
-                val enabled = enabledSwitch.isChecked && host.isNotEmpty()
-                if (enabledSwitch.isChecked && host.isEmpty()) {
+                // Guest PRINT uses the IP whenever it is set (no Android print UI).
+                if (host.isEmpty()) {
                     Toast.makeText(activity, R.string.selphy_direct_need_ip, Toast.LENGTH_LONG).show()
                 }
-                SelphyDirectPrint.save(activity, enabled, host, optimizeBox.isChecked)
+                SelphyDirectPrint.save(
+                    activity,
+                    enabled = enabledSwitch.isChecked && host.isNotEmpty(),
+                    host = host,
+                    optimize = optimizeBox.isChecked,
+                )
                 onChanged()
             }
             .setNegativeButton(android.R.string.cancel, null)

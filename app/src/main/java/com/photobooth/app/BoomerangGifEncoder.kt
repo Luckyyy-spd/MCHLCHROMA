@@ -8,7 +8,7 @@ import kotlin.math.min
 
 /** Builds a looping GIF from still frames. */
 object BoomerangGifEncoder {
-    private const val MAX_SIDE = 960
+    private const val MAX_SIDE = 720
     private const val DELAY_CS = 12
     private const val LOOP_DELAY_CS = 10
     private const val PALETTE_SIZE = 256
@@ -92,7 +92,7 @@ object BoomerangGifEncoder {
         writeShort(out, bitmap.width)
         writeShort(out, bitmap.height)
         out.write(0)
-        writeUncompressedImage(out, indexPixels(bitmap, palette))
+        writeLzwImage(out, indexPixels(bitmap, palette))
     }
 
     private fun writePalette(out: ByteArrayOutputStream, palette: IntArray) {
@@ -271,21 +271,10 @@ object BoomerangGifEncoder {
         return indexed
     }
 
-    private fun writeUncompressedImage(out: ByteArrayOutputStream, indexes: ByteArray) {
+    /** GIF image data: min code size, then the LZW stream split into sub-blocks. */
+    private fun writeLzwImage(out: ByteArrayOutputStream, pixels: ByteArray) {
         out.write(8)
-        val bits = BitPacker()
-        var sinceClear = 0
-        bits.write(256, 9)
-        indexes.forEach { index ->
-            if (sinceClear >= 120) {
-                bits.write(256, 9)
-                sinceClear = 0
-            }
-            bits.write(index.toInt() and 0xFF, 9)
-            sinceClear++
-        }
-        bits.write(257, 9)
-        val packed = bits.toByteArray()
+        val packed = lzwCompress(pixels)
         var offset = 0
         while (offset < packed.size) {
             val len = (packed.size - offset).coerceAtMost(255)
@@ -294,6 +283,94 @@ object BoomerangGifEncoder {
             offset += len
         }
         out.write(0)
+    }
+
+    /** Standard variable-width GIF LZW (the classic hash-table encoder) with 8-bit pixel indexes. */
+    internal fun lzwCompress(pixels: ByteArray): ByteArray {
+        val initCodeSize = 8
+        val hSize = 5003
+        val maxBits = 12
+        val maxMaxCode = 1 shl maxBits
+        val gInitBits = initCodeSize + 1
+        val clearCode = 1 shl (gInitBits - 1)
+        val eofCode = clearCode + 1
+
+        val hTab = IntArray(hSize) { -1 }
+        val codeTab = IntArray(hSize)
+        val bits = BitPacker()
+        var nBits = gInitBits
+        var maxCode = (1 shl nBits) - 1
+        var freeEnt = clearCode + 2
+        var clearFlag = false
+
+        var hShift = 0
+        var f = hSize
+        while (f < 65536) {
+            hShift++
+            f *= 2
+        }
+        hShift = 8 - hShift
+
+        fun emit(code: Int) {
+            bits.write(code, nBits)
+            if (freeEnt > maxCode || clearFlag) {
+                if (clearFlag) {
+                    nBits = gInitBits
+                    maxCode = (1 shl nBits) - 1
+                    clearFlag = false
+                } else {
+                    nBits++
+                    maxCode = if (nBits == maxBits) maxMaxCode else (1 shl nBits) - 1
+                }
+            }
+        }
+
+        fun clearBlock() {
+            java.util.Arrays.fill(hTab, -1)
+            freeEnt = clearCode + 2
+            clearFlag = true
+            emit(clearCode)
+        }
+
+        emit(clearCode)
+        if (pixels.isNotEmpty()) {
+            var ent = pixels[0].toInt() and 0xFF
+            var idx = 1
+            while (idx < pixels.size) {
+                val c = pixels[idx++].toInt() and 0xFF
+                val fCode = (c shl maxBits) + ent
+                var i = (c shl hShift) xor ent
+                var found = false
+                if (hTab[i] == fCode) {
+                    ent = codeTab[i]
+                    found = true
+                } else if (hTab[i] >= 0) {
+                    var disp = hSize - i
+                    if (i == 0) disp = 1
+                    do {
+                        i -= disp
+                        if (i < 0) i += hSize
+                        if (hTab[i] == fCode) {
+                            ent = codeTab[i]
+                            found = true
+                            break
+                        }
+                    } while (hTab[i] >= 0)
+                }
+                if (found) continue
+                emit(ent)
+                ent = c
+                if (freeEnt < maxMaxCode) {
+                    codeTab[i] = freeEnt++
+                    hTab[i] = fCode
+                } else {
+                    clearBlock()
+                }
+            }
+            emit(ent)
+        }
+        emit(eofCode)
+        return bits.toByteArray()
     }
 
     private fun writeShort(out: ByteArrayOutputStream, value: Int) {

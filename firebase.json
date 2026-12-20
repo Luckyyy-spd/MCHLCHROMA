@@ -4,5 +4,19 @@
   },
   "storage": {
     "rules": "storage.rules"
+  },
+  "hosting": {
+    "site": "the-receipt-photobooth",
+    "public": "hosting",
+    "cleanUrls": true,
+    "rewrites": [
+      { "source": "/p/**", "destination": "/p.html" }
+    ],
+    "headers": [
+      {
+        "source": "/p.html",
+        "headers": [{ "key": "Cache-Control", "value": "no-cache" }]
+      }
+    ]
   }
 }

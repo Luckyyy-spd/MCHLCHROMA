@@ -6,6 +6,7 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Bundle
 import android.provider.MediaStore
+import android.provider.OpenableColumns
 import android.view.LayoutInflater
 import android.view.View
 import android.widget.Button
@@ -13,6 +14,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import java.io.File
 import java.io.FileOutputStream
@@ -21,6 +23,7 @@ import java.io.IOException
 /**
  * One-page editor for brand-default backgrounds (drawables + optional edited files).
  * Each page's own "Default Image" option falls back to these edited defaults.
+ * Home also accepts video and GIF.
  */
 class DefaultBackgroundEditorActivity : AppCompatActivity() {
 
@@ -35,6 +38,7 @@ class DefaultBackgroundEditorActivity : AppCompatActivity() {
     private lateinit var pages: List<BgPage>
     private val rowViews = mutableMapOf<String, View>()
     private var pendingPageId: String? = null
+    private var pendingMediaType: String = EditedDefaultBackgrounds.TYPE_IMAGE
 
     companion object {
         private const val REQUEST_PICK_BG = 4101
@@ -88,9 +92,14 @@ class DefaultBackgroundEditorActivity : AppCompatActivity() {
             val prefs = getSharedPreferences(legacy.prefsName, MODE_PRIVATE)
             val path = prefs.getString(legacy.key, null) ?: return@forEach
             if (!File(path).exists()) return@forEach
-            EditedDefaultBackgrounds.setPath(this, legacy.pageId, path)
+            val type = when (prefs.getString(legacy.typeKey, EditedDefaultBackgrounds.TYPE_IMAGE)) {
+                EditedDefaultBackgrounds.TYPE_VIDEO -> EditedDefaultBackgrounds.TYPE_VIDEO
+                EditedDefaultBackgrounds.TYPE_GIF -> EditedDefaultBackgrounds.TYPE_GIF
+                else -> EditedDefaultBackgrounds.TYPE_IMAGE
+            }
+            EditedDefaultBackgrounds.setPath(this, legacy.pageId, path, type)
             val editor = prefs.edit().remove(legacy.key)
-            if (legacy.typeKey != null) editor.putString(legacy.typeKey, "image")
+            if (legacy.typeKey != null) editor.remove(legacy.typeKey)
             editor.apply()
         }
     }
@@ -111,6 +120,7 @@ class DefaultBackgroundEditorActivity : AppCompatActivity() {
             BgPage(EditedDefaultBackgrounds.PROCEED_TRIO, "Proceed — Trio", "bg_proceed_trio", R.drawable.bg_proceed),
             BgPage(EditedDefaultBackgrounds.PREVIEW, "Preview / Print (Receipt)", "bg_preview", R.drawable.bg_preview_receipt),
             BgPage(EditedDefaultBackgrounds.PREVIEW_PHOTO, "Preview / Print (4R)", "bg_preview_photo", R.drawable.bg_preview_photo),
+            BgPage(EditedDefaultBackgrounds.PRINTING, "Printing (4R)", "bg_printing", R.drawable.bg_printing),
             BgPage(EditedDefaultBackgrounds.FILTER, "4R Filter", "bg_filter", R.drawable.bg_filter),
             BgPage(EditedDefaultBackgrounds.TEMPLATE, "4R Template", "bg_template", R.drawable.bg_template),
             BgPage(EditedDefaultBackgrounds.THANK_YOU, "Thank You", "bg_thankyou", R.drawable.bg_thankyou),
@@ -136,32 +146,85 @@ class DefaultBackgroundEditorActivity : AppCompatActivity() {
         val resetBtn = row.findViewById<Button>(R.id.resetButton)
 
         title.text = page.title
-        // Ensure full image is visible after layout
         preview.post { refreshPreview(page, preview, status) }
         refreshPreview(page, preview, status)
 
         changeBtn.setOnClickListener {
-            pendingPageId = page.id
-            startActivityForResult(
-                Intent(Intent.ACTION_PICK, MediaStore.Images.Media.EXTERNAL_CONTENT_URI),
-                REQUEST_PICK_BG
-            )
+            if (page.id == EditedDefaultBackgrounds.HOME) {
+                showHomeMediaPicker(page)
+            } else {
+                pendingPageId = page.id
+                pendingMediaType = EditedDefaultBackgrounds.TYPE_IMAGE
+                startActivityForResult(
+                    Intent(Intent.ACTION_PICK, MediaStore.Images.Media.EXTERNAL_CONTENT_URI),
+                    REQUEST_PICK_BG
+                )
+            }
         }
 
         resetBtn.setOnClickListener {
             EditedDefaultBackgrounds.clear(this, page.id)
+            if (page.id == EditedDefaultBackgrounds.HOME) {
+                getSharedPreferences("HomeWallpaperPrefs", MODE_PRIVATE).edit()
+                    .remove("wallpaper_path")
+                    .remove("wallpaper_type")
+                    .apply()
+            }
             refreshPreview(page, preview, status)
             Toast.makeText(this, "${page.title}: reset to APK drawable", Toast.LENGTH_SHORT).show()
         }
     }
 
+    private fun showHomeMediaPicker(page: BgPage) {
+        AlertDialog.Builder(this)
+            .setTitle("Home background")
+            .setItems(arrayOf("Image", "Video", "GIF")) { _, which ->
+                pendingPageId = page.id
+                when (which) {
+                    0 -> {
+                        pendingMediaType = EditedDefaultBackgrounds.TYPE_IMAGE
+                        startActivityForResult(
+                            Intent(Intent.ACTION_PICK, MediaStore.Images.Media.EXTERNAL_CONTENT_URI),
+                            REQUEST_PICK_BG
+                        )
+                    }
+                    1 -> {
+                        pendingMediaType = EditedDefaultBackgrounds.TYPE_VIDEO
+                        startActivityForResult(
+                            Intent(Intent.ACTION_PICK, MediaStore.Video.Media.EXTERNAL_CONTENT_URI),
+                            REQUEST_PICK_BG
+                        )
+                    }
+                    2 -> {
+                        pendingMediaType = EditedDefaultBackgrounds.TYPE_GIF
+                        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                            addCategory(Intent.CATEGORY_OPENABLE)
+                            type = "image/gif"
+                            putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("image/gif"))
+                        }
+                        startActivityForResult(intent, REQUEST_PICK_BG)
+                    }
+                }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
     private fun refreshPreview(page: BgPage, preview: ImageView, status: TextView) {
         val editedPath = EditedDefaultBackgrounds.getPath(this, page.id)
         if (editedPath != null) {
-            val bitmap = decodeSampled(editedPath, preview.width.coerceAtLeast(720), preview.height.coerceAtLeast(400))
+            val type = EditedDefaultBackgrounds.getType(this, page.id)
+            val bitmap = HomeSplashMedia.thumbnail(
+                this, editedPath, type,
+                preview.width.coerceAtLeast(720), preview.height.coerceAtLeast(400)
+            )
             if (bitmap != null) {
                 preview.setImageBitmap(bitmap)
-                status.text = "Edited default"
+                status.text = when (type) {
+                    EditedDefaultBackgrounds.TYPE_VIDEO -> "Edited default · video"
+                    EditedDefaultBackgrounds.TYPE_GIF -> "Edited default · GIF"
+                    else -> "Edited default · image"
+                }
                 return
             }
         }
@@ -174,19 +237,6 @@ class DefaultBackgroundEditorActivity : AppCompatActivity() {
         return if (id != 0) id else page.fallbackDrawableRes
     }
 
-    private fun decodeSampled(path: String, reqWidth: Int, reqHeight: Int): Bitmap? {
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeFile(path, bounds)
-        var sample = 1
-        val w = bounds.outWidth.coerceAtLeast(1)
-        val h = bounds.outHeight.coerceAtLeast(1)
-        while (w / sample > reqWidth * 2 || h / sample > reqHeight * 2) {
-            sample *= 2
-        }
-        val opts = BitmapFactory.Options().apply { inSampleSize = sample.coerceAtLeast(1) }
-        return BitmapFactory.decodeFile(path, opts)
-    }
-
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode != REQUEST_PICK_BG || resultCode != RESULT_OK) return
@@ -194,15 +244,32 @@ class DefaultBackgroundEditorActivity : AppCompatActivity() {
         pendingPageId = null
         val page = pages.firstOrNull { it.id == pageId } ?: return
         val uri: Uri = data?.data ?: return
+        val mediaType = pendingMediaType
 
         try {
-            val bitmap = MediaStore.Images.Media.getBitmap(contentResolver, uri)
-            val savedPath = saveImageToInternalStorage(bitmap, page.id)
+            val savedPath = when (mediaType) {
+                EditedDefaultBackgrounds.TYPE_VIDEO -> saveUriToInternalStorage(uri, page.id, "mp4")
+                EditedDefaultBackgrounds.TYPE_GIF -> saveUriToInternalStorage(uri, page.id, "gif")
+                else -> {
+                    val bitmap = MediaStore.Images.Media.getBitmap(contentResolver, uri)
+                    saveImageToInternalStorage(bitmap, page.id)
+                }
+            }
             if (savedPath == null) {
-                Toast.makeText(this, "Error saving image", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "Error saving file", Toast.LENGTH_SHORT).show()
                 return
             }
-            EditedDefaultBackgrounds.setPath(this, page.id, savedPath)
+            EditedDefaultBackgrounds.setPath(this, page.id, savedPath, mediaType)
+            if (page.id == EditedDefaultBackgrounds.HOME) {
+                // Keep the home wallpaper prefs in sync for older load paths.
+                getSharedPreferences("HomeWallpaperPrefs", MODE_PRIVATE).edit()
+                    .putString("wallpaper_path", savedPath)
+                    .putString(
+                        "wallpaper_type",
+                        if (mediaType == EditedDefaultBackgrounds.TYPE_VIDEO) "video" else "image"
+                    )
+                    .apply()
+            }
             val row = rowViews[page.id]
             if (row != null) {
                 refreshPreview(
@@ -211,9 +278,14 @@ class DefaultBackgroundEditorActivity : AppCompatActivity() {
                     row.findViewById(R.id.statusLabel)
                 )
             }
-            Toast.makeText(this, "${page.title}: default updated", Toast.LENGTH_SHORT).show()
+            val kind = when (mediaType) {
+                EditedDefaultBackgrounds.TYPE_VIDEO -> "video"
+                EditedDefaultBackgrounds.TYPE_GIF -> "GIF"
+                else -> "image"
+            }
+            Toast.makeText(this, "${page.title}: $kind updated", Toast.LENGTH_SHORT).show()
         } catch (e: Exception) {
-            Toast.makeText(this, "Error loading image: ${e.message}", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Error loading file: ${e.message}", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -227,6 +299,36 @@ class DefaultBackgroundEditorActivity : AppCompatActivity() {
             file.absolutePath
         } catch (e: IOException) {
             e.printStackTrace()
+            null
+        }
+    }
+
+    private fun saveUriToInternalStorage(uri: Uri, pageId: String, fallbackExt: String): String? {
+        return try {
+            val name = queryDisplayName(uri)
+            val ext = name?.substringAfterLast('.', fallbackExt)?.lowercase()?.ifBlank { fallbackExt }
+                ?: fallbackExt
+            val fileName = "edited_default_bg_${pageId}_${System.currentTimeMillis()}.$ext"
+            val file = File(filesDir, fileName)
+            contentResolver.openInputStream(uri)?.use { input ->
+                FileOutputStream(file).use { output -> input.copyTo(output) }
+            } ?: return null
+            if (!file.exists() || file.length() <= 0L) return null
+            file.absolutePath
+        } catch (e: IOException) {
+            e.printStackTrace()
+            null
+        }
+    }
+
+    private fun queryDisplayName(uri: Uri): String? {
+        return try {
+            contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                if (!c.moveToFirst()) return@use null
+                val idx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                if (idx >= 0) c.getString(idx) else null
+            }
+        } catch (_: Exception) {
             null
         }
     }

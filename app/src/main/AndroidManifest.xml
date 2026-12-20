@@ -19,6 +19,7 @@
 
     <!-- Internet permission for Cloudinary upload -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
     <application
         android:name=".PhotoboothApp"
@@ -60,6 +61,12 @@
        android:name=".SettingsActivity"
        android:exported="false"
        android:label="@string/settings_title"
+       android:theme="@style/Theme.PhotoboothApp"
+       android:screenOrientation="portrait" />
+   <activity
+       android:name=".UploadQueueActivity"
+       android:exported="false"
+       android:label="Upload queue"
        android:theme="@style/Theme.PhotoboothApp"
        android:screenOrientation="portrait" />
    <activity

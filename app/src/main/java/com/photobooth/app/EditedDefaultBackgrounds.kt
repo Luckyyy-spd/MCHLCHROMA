@@ -31,6 +31,8 @@ object EditedDefaultBackgrounds {
     const val PREVIEW = "preview"
     /** Preview / print screen default when in Canon Selphy 4R mode. */
     const val PREVIEW_PHOTO = "preview_photo"
+    /** "Printing…" screen shown while a Canon Selphy 4R job runs. */
+    const val PRINTING = "printing"
     const val FILTER = "filter"
     const val TEMPLATE = "template"
     const val THANK_YOU = "thankyou"
@@ -63,23 +65,63 @@ object EditedDefaultBackgrounds {
         FILTER,
         TEMPLATE,
         PREVIEW_PHOTO,
+        PRINTING,
     )
 
     private fun prefs(context: Context) =
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    const val TYPE_IMAGE = "image"
+    const val TYPE_VIDEO = "video"
+    const val TYPE_GIF = "gif"
+
+    data class Media(val path: String?, val type: String)
 
     fun getPath(context: Context, pageId: String): String? {
         val path = prefs(context).getString(pageId, null) ?: return null
         return if (File(path).exists()) path else null
     }
 
-    fun setPath(context: Context, pageId: String, path: String) {
-        prefs(context).edit().putString(pageId, path).apply()
+    fun getType(context: Context, pageId: String): String {
+        val raw = prefs(context).getString(typeKey(pageId), TYPE_IMAGE) ?: TYPE_IMAGE
+        return when (raw) {
+            TYPE_VIDEO, TYPE_GIF -> raw
+            else -> TYPE_IMAGE
+        }
+    }
+
+    fun setPath(context: Context, pageId: String, path: String, type: String = TYPE_IMAGE) {
+        val t = when (type) {
+            TYPE_VIDEO, TYPE_GIF -> type
+            else -> TYPE_IMAGE
+        }
+        prefs(context).edit()
+            .putString(pageId, path)
+            .putString(typeKey(pageId), t)
+            .apply()
     }
 
     fun clear(context: Context, pageId: String) {
-        prefs(context).edit().remove(pageId).apply()
+        prefs(context).edit().remove(pageId).remove(typeKey(pageId)).apply()
     }
+
+    /**
+     * Home splash used by the home page and the printing cabinet screen.
+     * Prefer the edited default (image / video / gif); fall back to the home wallpaper prefs.
+     */
+    fun resolveHomeMedia(context: Context): Media {
+        val edited = getPath(context, HOME)
+        if (edited != null) return Media(edited, getType(context, HOME))
+        val homePrefs = context.getSharedPreferences("HomeWallpaperPrefs", Context.MODE_PRIVATE)
+        val path = homePrefs.getString("wallpaper_path", null)
+        if (!path.isNullOrBlank() && File(path).exists()) {
+            val type = homePrefs.getString("wallpaper_type", TYPE_IMAGE) ?: TYPE_IMAGE
+            return Media(path, if (type == TYPE_VIDEO) TYPE_VIDEO else TYPE_IMAGE)
+        }
+        return Media(null, TYPE_IMAGE)
+    }
+
+    private fun typeKey(pageId: String) = "${pageId}_type"
 
     /** Prefer override, then edited default. Null means use APK drawable. */
     fun resolvePath(context: Context, overridePath: String?, pageId: String): String? {

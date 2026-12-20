@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#0e0d0c">
+    <title>Photobooth</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500&family=Outfit:wght@400;600&display=swap" rel="stylesheet">
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 24px;
+            font-family: Outfit, -apple-system, sans-serif; background: #0e0d0c; text-align: center;
+            background-image: radial-gradient(1200px 500px at 50% -10%, rgba(176,138,92,.16), transparent 55%);
+        }
+        .sheet { background: #f4efe6; color: #161412; padding: 40px 28px; width: min(420px, 100%); border-radius: 4px; box-shadow: 0 24px 60px rgba(0,0,0,.45); }
+        .kicker { display: block; letter-spacing: .38em; font-size: 10px; font-weight: 600; color: #b08a5c; text-transform: uppercase; margin-bottom: 10px; }
+        h1 { font-family: "Cormorant Garamond", Georgia, serif; font-weight: 500; font-size: 36px; letter-spacing: -.03em; margin-bottom: 10px; }
+        p { color: #7a7368; font-size: 14px; line-height: 1.5; }
+    </style>
+</head>
+<body>
+    <div class="sheet">
+        <span class="kicker">Photobooth</span>
+        <h1>Scan to get your photos</h1>
+        <p>Scan the QR code from the booth to open your photos.</p>
+    </div>
+</body>
+</html>

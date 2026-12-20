@@ -83,7 +83,7 @@ class PhotoPreviewActivity : AppCompatActivity() {
     private var canonSelphyPhotoSources: List<Bitmap?>? = null
     /** Unfiltered fallback crop for Selphy filter re-apply. */
     private var selphyUnfilteredCrop: Bitmap? = null
-    private var activeSelphyPhotoFilter: CanonSelphyPhotoFilter = CanonSelphyPhotoFilter.NONE
+    private var activeSelphyFilterId: String = CanonSelphyPhotoFilter.NONE.name
     private val PREF_HEADER_IMAGE_PATH = "pref_header_image_path"
     private val PREF_HEADER_WIDTH_MM = "pref_header_width_mm"
     private val PREF_HEADER_HEIGHT_MM = "pref_header_height_mm"
@@ -129,16 +129,50 @@ class PhotoPreviewActivity : AppCompatActivity() {
     private var downloadUrl: String? = null // HTML page URL
     private var isUploading = false
     private var useImgBB = true // ImgBB is used for image uploads when API key is set (faster than Firebase)
-    private var testMode = false // Set to true to skip printing and test upload/QR code only
+    /** Settings → Test mode. Skips the real printer; PRINT runs a simulated 4R job. */
+    private val testMode: Boolean get() = OperatorSettings.isTestMode(this)
+    private val testPrintHandler = Handler(Looper.getMainLooper())
 
     /**
-     * When true: skip Canon Selphy 4R system print and exercise ImageKit/cloud QR flow ([testMode]).
-     * Receipt / thermal print is never skipped by this flag.
+     * When true: the Canon Selphy 4R print is simulated (no printer needed) but the printing page,
+     * QR upload and thank-you flow all run for real. Receipt / thermal print is never simulated.
      */
     private fun useTestUploadInsteadOfThermalPrint(): Boolean = testMode && isCanonSelphyPhotoMode()
 
     private fun printActionButtonLabel(): String =
-        if (useTestUploadInsteadOfThermalPrint()) "TEST UPLOAD" else "PRINT"
+        if (useTestUploadInsteadOfThermalPrint()) "TEST PRINT" else "PRINT"
+
+    /**
+     * Pretends to print [selphyPendingPrintCopies] sheets (~8 s each) so multi-copy UI can be
+     * checked without a printer. Fakes an out-of-paper blip on the first sheet only.
+     */
+    private fun simulateSelphyPrintForTest(onDone: () -> Unit) {
+        testPrintHandler.removeCallbacksAndMessages(null)
+        val overlay = { printingProgressOverlay as? SelphyPrintingOverlay }
+        val total = selphyPendingPrintCopies.coerceAtLeast(1)
+        val perCopyMs = 8_000L
+        val msg = "The SELPHY is out of paper. Load postcard paper."
+        repeat(total) { index ->
+            val copy = index + 1
+            val startAt = index * perCopyMs
+            testPrintHandler.postDelayed({
+                if (isFinishing || isDestroyed) return@postDelayed
+                overlay()?.setCopyProgress(copy)
+            }, startAt)
+            if (copy == 1) {
+                testPrintHandler.postDelayed({
+                    if (isFinishing || isDestroyed) return@postDelayed
+                    overlay()?.showProblem(msg)
+                    Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+                }, startAt + 2_500L)
+                testPrintHandler.postDelayed({ overlay()?.clearProblem() }, startAt + 4_500L)
+            }
+        }
+        testPrintHandler.postDelayed({
+            if (isFinishing || isDestroyed) return@postDelayed
+            onDone()
+        }, total * perCopyMs)
+    }
     private var pendingQRDialog: Boolean = false // Flag to show QR dialog when upload completes
     private var pendingQRDialogReturnHome: Boolean = false // Whether to return home after QR dialog
     private var shouldAutoShowQRAfterUpload: Boolean = false // Auto-show QR after upload completes (set after print)
@@ -161,6 +195,28 @@ class PhotoPreviewActivity : AppCompatActivity() {
      * invisible blocker over the preview (no "PRINTING..." label), then show QR when ready.
      */
     private var selphyQrUploadParallelWaitingForPrint: Boolean = false
+    /**
+     * Blocks [SessionIdleWatchdog] for the whole print → QR stretch. Multi-copy Selphy jobs can
+     * take several minutes with no taps; without this the idle timer dumps guests to home and
+     * cancels the print + QR.
+     */
+    private var printIdleHeld = false
+
+    private fun holdPrintIdle() {
+        if (printIdleHeld) return
+        printIdleHeld = true
+        SessionIdleWatchdog.hold()
+    }
+
+    private fun releasePrintIdle() {
+        if (!printIdleHeld) return
+        printIdleHeld = false
+        SessionIdleWatchdog.release()
+    }
+
+    /** Used by [SessionIdleWatchdog] so the attract timer cannot dump a mid-print session. */
+    fun isPrintFlowBlockingIdle(): Boolean =
+        printIdleHeld || printingProgressOverlay != null || selphyQrUploadParallelWaitingForPrint
     private var footerEditorDialog: androidx.appcompat.app.AlertDialog? = null // Reference to footer editor dialog
     private var footerEditorRefresh: (() -> Unit)? = null // Refresh function for footer editor dialog
     private var footerEditorFontInput: android.widget.AutoCompleteTextView? = null // Font input for updating after upload
@@ -211,6 +267,12 @@ class PhotoPreviewActivity : AppCompatActivity() {
         val jobName = getString(R.string.selphy_print_job_name, getString(R.string.app_name))
         val documentName = getString(R.string.selphy_print_document_name)
 
+        // Idle timeout must not fire while sheets are still printing (esp. 3–4 copies).
+        holdPrintIdle()
+
+        // Seamless hand-off: the printing page fades in over the preview and stays until the job ends.
+        showPrintingProgressOverlay(bitmap, copiesToPrint)
+
         val qrEnabled = try {
             getPrefs().getBoolean(PREF_QR_CODE_ENABLED, true)
         } catch (_: Exception) {
@@ -222,11 +284,13 @@ class PhotoPreviewActivity : AppCompatActivity() {
             pendingQRDialogReturnHome = false
             shouldAutoShowQRAfterUpload = false
 
-            showUploadProgressDialog(title = "Generating QR Code")
+            // The printing page shows a small "Preparing your QR code" pill instead of a dialog.
+            (printingProgressOverlay as? SelphyPrintingOverlay)?.setQrStatus(true)
             try {
                 uploadImageForQR(bitmap)
             } catch (e: Exception) {
                 Log.e("PhotoPreviewActivity", "Error starting QR upload in parallel: ${e.message}", e)
+                (printingProgressOverlay as? SelphyPrintingOverlay)?.setQrStatus(null)
                 selphyQrUploadParallelWaitingForPrint = false
                 try {
                     uploadingDialog?.dismiss()
@@ -239,13 +303,22 @@ class PhotoPreviewActivity : AppCompatActivity() {
         }
 
         val onPrintCompleted: () -> Unit = {
-            dismissPrintingProgressOverlay()
-            restorePrintButtonAfterPrinting()
+            // Keep idle held through ready → QR; only re-enable the PRINT button.
+            if (this::printButtonRef.isInitialized) {
+                printButtonRef.isEnabled = true
+                printButtonRef.text = printActionButtonLabel()
+            }
             recordPhotoPrint(selphyPendingPrintCopies)
-            afterPrintHandleQrFlow(notifyBluetoothPrintOk = false)
+            val overlay = printingProgressOverlay as? SelphyPrintingOverlay
+            if (overlay != null) {
+                // Show "Your photo is ready" briefly, then continue to the QR dialog / thank-you screen.
+                overlay.showReady { afterPrintHandleQrFlow(notifyBluetoothPrintOk = false) }
+            } else {
+                afterPrintHandleQrFlow(notifyBluetoothPrintOk = false)
+            }
         }
         val onPrintFailed: (String, Int) -> Unit = { message, toastLength ->
-            dismissPrintingProgressOverlay()
+            dismissPrintingProgressOverlay(animated = true)
             selphyQrUploadParallelWaitingForPrint = false
             pendingQRDialog = false
             shouldAutoShowQRAfterUpload = false
@@ -257,44 +330,64 @@ class PhotoPreviewActivity : AppCompatActivity() {
             uploadProgressText = null
             uploadingDialogTitleText = null
             restorePrintButtonAfterPrinting()
+            releasePrintIdle()
             Toast.makeText(this@PhotoPreviewActivity, message, toastLength).show()
         }
 
-        if (SelphyDirectPrint.isEnabled(this)) {
+        if (useTestUploadInsteadOfThermalPrint()) {
+            simulateSelphyPrintForTest(onPrintCompleted)
+            return
+        }
+
+        // Guest 4R prints always go over Wi-Fi CPNP when an IP is set — never open Android's print UI.
+        if (SelphyDirectPrint.host(this).isNotEmpty()) {
             SelphyDirectPrint.launch(
                 activity = this,
                 bitmap = bitmap,
                 copies = copiesToPrint,
                 onCompleted = onPrintCompleted,
                 onProblem = { message ->
+                    (printingProgressOverlay as? SelphyPrintingOverlay)?.showProblem(message)
                     Toast.makeText(this@PhotoPreviewActivity, message, Toast.LENGTH_LONG).show()
                 },
                 onFailed = { message -> onPrintFailed(message, Toast.LENGTH_LONG) },
+                onProblemCleared = {
+                    (printingProgressOverlay as? SelphyPrintingOverlay)?.clearProblem()
+                },
+                onCopyProgress = { current, _ ->
+                    (printingProgressOverlay as? SelphyPrintingOverlay)?.setCopyProgress(current)
+                },
             )
             return
         }
 
-        SelphySystemPrintHelper.launch(
-            activity = this,
-            bitmap = bitmap,
-            copies = copiesToPrint,
-            maxCopies = maxCopies,
-            jobName = jobName,
-            documentName = documentName,
-            onCompleted = onPrintCompleted,
-            onFailed = { onPrintFailed("Print was cancelled or did not finish.", Toast.LENGTH_SHORT) },
-        )
+        dismissPrintingProgressOverlay(animated = true)
+        restorePrintButtonAfterPrinting()
+        releasePrintIdle()
+        Toast.makeText(
+            this,
+            R.string.selphy_direct_need_ip_for_print,
+            Toast.LENGTH_LONG
+        ).show()
     }
 
-    private fun showPrintingProgressOverlay() {
+    /** Shows the animated 4R printing page (editable background) over the preview. */
+    private fun showPrintingProgressOverlay(photo: Bitmap?, copies: Int = 1) {
         if (printingProgressOverlay != null) return
         if (isFinishing || isDestroyed) return
         val content = findViewById<ViewGroup>(android.R.id.content) ?: return
-        val overlay = FrameLayout(this).apply {
-            setBackgroundColor(android.graphics.Color.TRANSPARENT)
-            isClickable = true
-            isFocusable = true
-        }
+        val overlay = SelphyPrintingOverlay(
+            activity = this,
+            photo = photo,
+            prefs = bgPrefs,
+            totalCopies = copies.coerceAtLeast(1),
+            onPickFromGallery = {
+                startActivityForResult(
+                    Intent(Intent.ACTION_PICK, MediaStore.Images.Media.EXTERNAL_CONTENT_URI),
+                    SelphyPrintingOverlay.REQUEST_PICK_BG
+                )
+            },
+        )
         content.addView(
             overlay,
             ViewGroup.LayoutParams(
@@ -302,14 +395,19 @@ class PhotoPreviewActivity : AppCompatActivity() {
                 ViewGroup.LayoutParams.MATCH_PARENT
             )
         )
+        overlay.fadeIn()
         printingProgressOverlay = overlay
     }
 
-    private fun dismissPrintingProgressOverlay() {
+    private fun dismissPrintingProgressOverlay(animated: Boolean = false) {
         val o = printingProgressOverlay ?: return
         printingProgressOverlay = null
         try {
-            findViewById<ViewGroup>(android.R.id.content)?.removeView(o)
+            if (o is SelphyPrintingOverlay) {
+                o.dismiss(animated)
+            } else {
+                findViewById<ViewGroup>(android.R.id.content)?.removeView(o)
+            }
         } catch (_: Exception) { }
     }
 
@@ -323,19 +421,21 @@ class PhotoPreviewActivity : AppCompatActivity() {
     private fun canonSelphyTemplateId(): Int =
         intent.getIntExtra(PhotoModeSelectionActivity.EXTRA_CANON_SELPHY_LAYOUT_ID, 0)
 
-    private fun selphyPhotoFilter(): CanonSelphyPhotoFilter = activeSelphyPhotoFilter
-
-    private fun parseInitialSelphyPhotoFilter(): CanonSelphyPhotoFilter {
+    /**
+     * The filter screen sends a catalog filter id: an enum name for the built-in filters, or a UUID
+     * for filters the operator added or duplicated. It must stay a string — mapping it to the enum
+     * made every custom filter fall back to "Original".
+     */
+    private fun parseInitialSelphyFilterId(): String {
         val raw = intent.getStringExtra("selphy_photo_filter")
-        if (raw.isNullOrBlank()) return CanonSelphyPhotoFilter.NONE
-        return runCatching { CanonSelphyPhotoFilter.valueOf(raw) }.getOrDefault(CanonSelphyPhotoFilter.NONE)
+        return if (raw.isNullOrBlank()) CanonSelphyPhotoFilter.NONE.name else raw
     }
 
-    /** Syncs [activeSelphyPhotoFilter] from the filter-screen intent extra (source of truth). */
-    private fun syncSelphyPhotoFilterFromIntent(): CanonSelphyPhotoFilter {
-        val filter = parseInitialSelphyPhotoFilter()
-        activeSelphyPhotoFilter = filter
-        return filter
+    /** Syncs [activeSelphyFilterId] from the filter-screen intent extra (source of truth). */
+    private fun syncSelphyPhotoFilterFromIntent(): String {
+        val id = parseInitialSelphyFilterId()
+        activeSelphyFilterId = id
+        return id
     }
 
     private fun cameFromSelphyTemplateScreen(): Boolean =
@@ -344,10 +444,12 @@ class PhotoPreviewActivity : AppCompatActivity() {
     private fun cameFromSelphyFilterScreen(): Boolean =
         intent.getBooleanExtra(SelphyFilterPreviewActivity.EXTRA_FROM_SELPHY_FILTER, false)
 
-    private fun applySelphyPhotoFilter(bitmap: Bitmap): Bitmap {
-        val filter = selphyPhotoFilter()
-        return if (filter == CanonSelphyPhotoFilter.NONE) bitmap else filter.apply(bitmap)
-    }
+    /**
+     * Same call the filter screen uses, so the preview/print match the tile the guest picked:
+     * the filter's .cube LUT when it has one, otherwise the built-in color matrix.
+     */
+    private fun applySelphyPhotoFilter(bitmap: Bitmap): Bitmap =
+        SelphyFilterLutStore.applyToBitmap(this, activeSelphyFilterId, bitmap)
 
     private fun decodeSelphyPhotoSource(path: String): Bitmap? {
         val decoded = BitmapUtils.decodeBitmapWithExifOrientation(
@@ -387,13 +489,16 @@ class PhotoPreviewActivity : AppCompatActivity() {
         syncSelphyPhotoFilterFromIntent()
     }
 
-    /** Reference-sheet geometry (layouts A–L, ids 1–12) replaces receipt-style composition when a template is chosen. */
-    private fun useCanonSelphyReferenceComposition(): Boolean = canonSelphyTemplateId() in 1..12
+    /** Selphy reference composition for built-in A–L (1–12) and customized layouts (101+). */
+    private fun useCanonSelphyReferenceComposition(): Boolean =
+        CanonSelphyLayoutRegistry.isSelphyLayoutId(canonSelphyTemplateId())
 
     private fun composeCanonSelphyReferenceBitmap(croppedBitmap: Bitmap, portraitDualStripPreview: Boolean = false): Bitmap {
         val id = canonSelphyTemplateId()
         val sources = ensureCanonSelphyPhotoSources()
+        // Context overload supplies custom-layout photoNormRects for ids 101+.
         return CanonSelphyTemplateCompositor.compose(
+            this,
             id,
             203,
             sources,
@@ -423,7 +528,7 @@ class PhotoPreviewActivity : AppCompatActivity() {
         canonSelphyPhotoSources?.let { return it }
         val id = canonSelphyTemplateId()
         val paths = intent.getStringArrayListExtra("photoPaths")
-        val need = CanonSelphyLayoutRegistry.boothMapping(id).photoCount
+        val need = CanonSelphyLayoutRegistry.photoCount(this, id).coerceAtLeast(1)
         val loaded = mutableListOf<Bitmap?>()
         for (i in 0 until need) {
             val p = paths?.getOrNull(i)
@@ -446,6 +551,7 @@ class PhotoPreviewActivity : AppCompatActivity() {
         lp.width = 0
         val id = canonSelphyTemplateId()
         lp.matchConstraintPercentWidth = when {
+            CanonSelphyLayoutRegistry.isCustomLayoutId(id) -> 0.72f
             id == 11 || id == 8 -> 0.72f
             id in 1..4 -> 0.72f
             id in 5..12 -> 0.94f
@@ -3036,19 +3142,157 @@ class PhotoPreviewActivity : AppCompatActivity() {
     }
 
     /**
-     * Tries ImageKit first, then ImgBB, then Firebase.
-     * Call this as the main upload entry point.
+     * Main QR entry point. The QR is generated immediately from a pre-chosen link
+     * ([QrUploadQueue.publicLink]) and the photo is queued for background upload, so this never
+     * waits on the network and works offline. The landing page shows "still uploading" until done.
      */
     private fun uploadImageForQR(bitmap: Bitmap) {
+        if (isUploading) return
+        isUploading = true
         val uploadBitmap = if (isCanonSelphyPhotoMode()) {
             prepareSelphyFilteredUploadBitmap(bitmap) ?: bitmap
         } else {
             bitmap
         }
-        when {
-            imageKitStorageHelper.isConfigured() -> uploadImageToImageKit(uploadBitmap)
-            imgbbStorageHelper.isConfigured() -> uploadImageToImgBB(uploadBitmap)
-            else -> uploadImageToFirebase(uploadBitmap)
+        val motionRequest = buildMotionRequest()
+        GlobalScope.launch(Dispatchers.IO) {
+            try {
+                val sessionId = QrUploadQueue.newSessionId()
+                val link = QrUploadQueue.publicLink(applicationContext, sessionId)
+                val qr = QRCodeGenerator.generateQRCode(link, 512)
+                    ?: throw IllegalStateException("QR generation failed")
+                val logo = try { getHeaderBitmap() } catch (_: Exception) { null }
+                QrUploadQueue.enqueue(
+                    applicationContext, sessionId, removeTailFromBitmap(uploadBitmap), logo,
+                    deferUpload = motionRequest != null,
+                )
+                downloadUrl = link
+                qrCodeBitmap = qr
+                Log.d("PhotoPreviewActivity", "Instant QR ready ($link); upload queued")
+                launch(Dispatchers.Main) {
+                    isUploading = false
+                    onQrReady()
+                }
+                // GIF / loop frames are prepared after the QR is already on screen; the upload job
+                // starts once they are saved (or immediately if there is nothing to add).
+                if (motionRequest != null) {
+                    try {
+                        MotionFrameBuilder.build(applicationContext, sessionId, motionRequest)
+                    } finally {
+                        QrUploadQueue.finishMotion(applicationContext, sessionId)
+                    }
+                }
+            } catch (e: Exception) {
+                Log.e("PhotoPreviewActivity", "Instant QR failed: ${e.message}", e)
+                launch(Dispatchers.Main) {
+                    isUploading = false
+                    Toast.makeText(this@PhotoPreviewActivity, "Could not prepare QR code", Toast.LENGTH_SHORT).show()
+                    dismissUploadUiAndNavigateHomeAfterPrintIfNeeded()
+                }
+            }
+        }
+    }
+
+    private class GalleryParams(
+        val layoutMode: String,
+        val dpi: Int,
+        val frameWidth: Int,
+        val contentHeightPx: Int,
+        val tailPx: Int,
+    )
+
+    /** Inputs of the last digital-copy ("colored") composition, reused to render the loop frames. */
+    @Volatile private var galleryParams: GalleryParams? = null
+    private val loopFrameOverrides = ThreadLocal<Map<String, Bitmap>?>()
+
+    /**
+     * Renders one loop frame with the real receipt design (header, layout, footer — identical to the
+     * colored copy) by swapping each photo for the matching frame of its clip.
+     * [frames] are upright, un-mirrored, one per photo path in order. Returns null if unavailable.
+     */
+    private fun composeReceiptLoopFrame(photoPaths: List<String>, frames: List<Bitmap>): Bitmap? {
+        val p = galleryParams ?: return null
+        if (photoPaths.isEmpty() || frames.isEmpty()) return null
+        val overrides = HashMap<String, Bitmap>()
+        photoPaths.forEachIndexed { i, path -> frames.getOrNull(i)?.let { overrides[path] = it } }
+        loopFrameOverrides.set(overrides)
+        try {
+            // Same 8:11 centre crop the preview uses for the main (solo) photo.
+            val first = decodeBitmapWithExifOrientation(photoPaths.first(), mirrorHorizontally = true) ?: return null
+            val targetRatio = 8f / 11f
+            var cropW = first.width
+            var cropH = first.height
+            if (first.width.toFloat() / first.height > targetRatio) {
+                cropW = (first.height * targetRatio).toInt()
+            } else {
+                cropH = (first.width / targetRatio).toInt()
+            }
+            val cropped = Bitmap.createBitmap(
+                first, (first.width - cropW) / 2, (first.height - cropH) / 2, cropW, cropH,
+            )
+            return createGalleryComposition(cropped, p.layoutMode, p.dpi, p.frameWidth, p.contentHeightPx, p.tailPx)
+        } finally {
+            loopFrameOverrides.remove()
+        }
+    }
+
+    /**
+     * Snapshot of everything needed to build the GIF / loop extras (so it keeps working after this
+     * screen closes). Null when both are off, this is a reprint, or there are no photos.
+     */
+    private fun buildMotionRequest(): MotionFrameBuilder.Request? {
+        if (intent.getBooleanExtra("reprint_mode", false)) return null
+        val wantBoomerang = OperatorSettings.isGifEnabled(this)
+        val wantLoop = OperatorSettings.isLoopEnabled(this)
+        if (!wantBoomerang && !wantLoop) return null
+        val photos = intent.getStringArrayListExtra("photoPaths").orEmpty().filter { it.isNotBlank() }
+        if (photos.isEmpty()) return null
+        val layout = intent.getStringExtra("layoutMode")
+            ?: if (intent.getIntExtra("numPhotos", 1) == 4) "2x2" else "single"
+        val selphyId = if (useCanonSelphyReferenceComposition()) canonSelphyTemplateId() else 0
+        return MotionFrameBuilder.Request(
+            photoPaths = photos,
+            clipPaths = intent.getStringArrayListExtra(PhotoBoothActivity.EXTRA_VIDEO_PATHS).orEmpty(),
+            layoutMode = layout,
+            mirror = mirrorImage,
+            selphyTemplateId = selphyId,
+            wantBoomerang = wantBoomerang,
+            wantLoop = wantLoop,
+            selphyFilter = { applySelphyPhotoFilter(it) },
+            receiptComposer = { frames -> composeReceiptLoopFrame(photos, frames) },
+        )
+    }
+
+    /** UI hand-off once [qrCodeBitmap]/[downloadUrl] are set. Must run on the main thread. */
+    private fun onQrReady() {
+        if (isFinishing || isDestroyed) return
+        stopDotsAnimation()
+        stopPreviewLoadingAnimation()
+        previewLoadingDialog?.dismiss()
+        previewLoadingDialog = null
+        previewLoadingText = null
+        if (qrCodeBelowFooter) {
+            try {
+                composeFinalFrameAfterEdit()
+                updatePreviewViews()
+            } catch (e: Exception) { Log.e("PhotoPreviewActivity", "Error refreshing: ${e.message}") }
+        }
+        val shouldShow = pendingQRDialog || shouldAutoShowQRAfterUpload
+        val returnHome = if (pendingQRDialog) pendingQRDialogReturnHome else shouldReturnHomeAfterQR
+        val holdForSelphyParallelPrint = selphyQrUploadParallelWaitingForPrint && !shouldShow
+        uploadingDialog?.dismiss()
+        uploadingDialog = null
+        uploadProgressText = null
+        uploadingDialogTitleText = null
+        if (shouldShow) {
+            pendingQRDialog = false
+            pendingQRDialogReturnHome = false
+            shouldAutoShowQRAfterUpload = false
+            shouldReturnHomeAfterQR = false
+            selphyQrUploadParallelWaitingForPrint = false
+            showQRCodeDialogInternalNow(returnHome)
+        } else if (holdForSelphyParallelPrint) {
+            (printingProgressOverlay as? SelphyPrintingOverlay)?.setQrStatus(false)
         }
     }
 
@@ -3135,6 +3379,7 @@ class PhotoPreviewActivity : AppCompatActivity() {
                             uploadingDialogTitleText = null
                             showQRCodeDialogInternalNow(returnHome)
                         } else if (holdForSelphyParallelPrint) {
+                            (printingProgressOverlay as? SelphyPrintingOverlay)?.setQrStatus(false)
                             stopDotsAnimation()
                             uploadingDialog?.dismiss()
                             uploadingDialog = null
@@ -3348,6 +3593,7 @@ class PhotoPreviewActivity : AppCompatActivity() {
                                 // Show the QR code dialog
                                 showQRCodeDialogInternalNow(returnHome)
                             } else if (holdForSelphyParallelPrint) {
+                            (printingProgressOverlay as? SelphyPrintingOverlay)?.setQrStatus(false)
                                 stopDotsAnimation()
                                 uploadingDialog?.dismiss()
                                 uploadingDialog = null
@@ -3548,6 +3794,7 @@ class PhotoPreviewActivity : AppCompatActivity() {
 
                             showQRCodeDialogInternalNow(returnHome)
                         } else if (holdForSelphyParallelPrint) {
+                            (printingProgressOverlay as? SelphyPrintingOverlay)?.setQrStatus(false)
                             stopDotsAnimation()
                             uploadingDialog?.dismiss()
                             uploadingDialog = null
@@ -3919,6 +4166,7 @@ class PhotoPreviewActivity : AppCompatActivity() {
     }
 
     private fun navigateHomeAfterPrint() {
+        releasePrintIdle()
         try {
             if (!isFinishing && !isDestroyed) {
                 val intent = Intent(this, ThankYouActivity::class.java)
@@ -3937,6 +4185,7 @@ class PhotoPreviewActivity : AppCompatActivity() {
      */
     private fun dismissUploadUiAndNavigateHomeAfterPrintIfNeeded() {
         val goHome = shouldAutoShowQRAfterUpload
+        (printingProgressOverlay as? SelphyPrintingOverlay)?.setQrStatus(null)
         shouldAutoShowQRAfterUpload = false
         pendingQRDialog = false
         selphyQrUploadParallelWaitingForPrint = false
@@ -4328,45 +4577,31 @@ class PhotoPreviewActivity : AppCompatActivity() {
 
             // Instructions text
             val instructionText = TextView(this).apply {
-                text = "Scan to download your photos."
+                text = "Scan to download your photos.\nIf they're not ready yet, the page will update once the upload finishes."
                 textSize = 16f
                 gravity = Gravity.CENTER
                 setPadding(0, (16 * resources.displayMetrics.density).toInt(), 0, 0)
             }
             container.addView(instructionText)
 
+            // Keep idle paused while the guest scans — same hold as printing.
+            holdPrintIdle()
+            dismissPrintingProgressOverlay(animated = true)
+            var leftForHome = false
+            fun leaveToThankYou() {
+                if (leftForHome) return
+                leftForHome = true
+                navigateHomeAfterPrint()
+            }
             AlertDialog.Builder(this)
                 .setTitle("")
                 .setView(container)
-                .setPositiveButton("Close") { _, _ ->
-                    // Always return to thank you screen after closing QR dialog
-                    try {
-                        if (!isFinishing && !isDestroyed) {
-                            val intent = Intent(this@PhotoPreviewActivity, ThankYouActivity::class.java)
-                            intent.flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_NEW_TASK
-                            startActivity(intent)
-                            finish()
-                        }
-                    } catch (e: Exception) {
-                        Log.e("PhotoPreviewActivity", "Error returning to home: ${e.message}", e)
-                    }
-                }
-                .setOnDismissListener {
-                    // Always return to thank you screen if dialog is dismissed
-                    try {
-                        if (!isFinishing && !isDestroyed) {
-                            val intent = Intent(this@PhotoPreviewActivity, ThankYouActivity::class.java)
-                            intent.flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_NEW_TASK
-                            startActivity(intent)
-                            finish()
-                        }
-                    } catch (e: Exception) {
-                        Log.e("PhotoPreviewActivity", "Error returning to home on dismiss: ${e.message}", e)
-                    }
-                }
+                .setPositiveButton("Close") { _, _ -> leaveToThankYou() }
+                .setOnDismissListener { leaveToThankYou() }
                 .show()
         } catch (e: Exception) {
             Log.e("PhotoPreviewActivity", "Error showing QR dialog", e)
+            releasePrintIdle()
             Toast.makeText(this, "Error displaying QR code", Toast.LENGTH_SHORT).show()
         }
     }
@@ -4774,8 +5009,21 @@ class PhotoPreviewActivity : AppCompatActivity() {
 
     private fun cropCenterToAspect(src: Bitmap, targetAspect: Float): Bitmap = BitmapUtils.cropCenterToAspect(src, targetAspect)
 
-    private fun decodeBitmapWithExifOrientation(path: String, mirrorHorizontally: Boolean = true): Bitmap? =
-        BitmapUtils.decodeBitmapWithExifOrientation(path, mirrorHorizontally, mirrorImage)
+    private fun decodeBitmapWithExifOrientation(path: String, mirrorHorizontally: Boolean = true): Bitmap? {
+        // While a loop frame is being composed (see composeReceiptLoopFrame) the photo is swapped for a
+        // clip frame. Thread-local, so previews on other threads are never affected.
+        loopFrameOverrides.get()?.get(path)?.let { frame ->
+            return if (mirrorHorizontally || mirrorImage) {
+                Bitmap.createBitmap(
+                    frame, 0, 0, frame.width, frame.height,
+                    Matrix().apply { preScale(-1f, 1f) }, true,
+                )
+            } else {
+                frame
+            }
+        }
+        return BitmapUtils.decodeBitmapWithExifOrientation(path, mirrorHorizontally, mirrorImage)
+    }
     // Save a bitmap into app-specific external storage: Android/data/com.../files/Photobooth
     private fun saveBitmapToAppExternal(bitmap: Bitmap, quality: Int = 95): java.io.File? =
         GallerySaver.saveBitmapToAppExternal(this, bitmap, quality)
@@ -7075,52 +7323,10 @@ class PhotoPreviewActivity : AppCompatActivity() {
 
         // Disable the print button to prevent multiple clicks
         printButton.isEnabled = false
-        printButton.text = if (useTestUploadInsteadOfThermalPrint()) "UPLOADING..." else "PRINTING..."
+        printButton.text = "PRINTING..."
 
-        if (useTestUploadInsteadOfThermalPrint()) {
-            try { composeFinalFrameAfterEdit() } catch (_: Exception) { }
-            if (finalCompositedBitmap == null) {
-                currentPrintTemplateId = null
-                Toast.makeText(this, "No image to upload", Toast.LENGTH_SHORT).show()
-                printButton.isEnabled = true
-                printButton.text = printActionButtonLabel()
-                return
-            }
-            currentPrintTemplateId = null
-            printButton.isEnabled = true
-            printButton.text = printActionButtonLabel()
-            val qrEnabled = try {
-                getPrefs().getBoolean(PREF_QR_CODE_ENABLED, true)
-            } catch (e: Exception) {
-                Log.e("PhotoPreviewActivity", "Error reading QR preference: ${e.message}", e)
-                true
-            }
-            if (qrEnabled && qrCodeBelowFooter) {
-                showQrDialogReusingCaptureUploadIfPossible()
-                return
-            }
-            // 4R test mode: use composed postcard (gallery save may not have run yet).
-            val bitmapToUpload = gallerySavedBitmap ?: finalCompositedBitmap
-            val willUploadForQr =
-                qrEnabled && !qrCodeBelowFooter && bitmapToUpload != null && !isUploading
-            if (willUploadForQr) {
-                shouldAutoShowQRAfterUpload = true
-                showUploadProgressDialog()
-                try {
-                    uploadImageForQR(bitmapToUpload!!)
-                } catch (e: Exception) {
-                    Log.e("PhotoPreviewActivity", "Error uploading in test mode: ${e.message}", e)
-                    dismissUploadUiAndNavigateHomeAfterPrintIfNeeded()
-                }
-            } else {
-                Log.d(
-                    "PhotoPreviewActivity",
-                    "Test upload skipped: QR disabled or no bitmap; enable QR prefs to exercise upload.",
-                )
-            }
-            return
-        }
-
+        // Test mode no longer skips the Selphy flow: it runs the same printing page with a
+        // simulated job (see [simulateSelphyPrintForTest]) so the screen can be tried without a printer.
         if (isCanonSelphyPhotoMode()) {
             try {
                 composeFinalFrameAfterEdit()
@@ -7161,6 +7367,7 @@ class PhotoPreviewActivity : AppCompatActivity() {
             printButton.text = printActionButtonLabel()
             return
         }
+        holdPrintIdle()
         GlobalScope.launch(Dispatchers.IO) {
             try {
                 val copiesToPrint = if (copiesEnabled) copiesCount else 1
@@ -7172,6 +7379,7 @@ class PhotoPreviewActivity : AppCompatActivity() {
 
                 if (!printSuccess) {
                     launch(Dispatchers.Main) {
+                        releasePrintIdle()
                         currentPrintTemplateId = null
                         printButton.isEnabled = true
                         printButton.text = printActionButtonLabel()
@@ -7188,6 +7396,7 @@ class PhotoPreviewActivity : AppCompatActivity() {
             } catch (e: Exception) {
                 Log.e("PhotoPreviewActivity", "Error during print: ${e.message}", e)
                 launch(Dispatchers.Main) {
+                    releasePrintIdle()
                     currentPrintTemplateId = null
                     printButton.isEnabled = true
                     printButton.text = printActionButtonLabel()
@@ -8072,33 +8281,26 @@ class PhotoPreviewActivity : AppCompatActivity() {
         try {
             val qrEnabled = getPrefs().getBoolean(PREF_QR_CODE_ENABLED, true)
             val options = arrayOf(
-                "Print preview",
                 "Adjust print",
                 "Edit footer",
                 "Edit header",
-                // "Frame Template",  // Commented out for now
                 "Select printer",
                 if (qrEnabled) "Disable QR code" else "Enable QR code",
                 "Print Copies",
-                "About"
-                // "Select transport (Bluetooth/USB)"
             )
             AlertDialog.Builder(this@PhotoPreviewActivity)
                 .setTitle("Options")
                 .setItems(options) { _, which ->
                     try {
                         when (which) {
-                            0 -> showPrintPreviewDialog()
-                            1 -> showPrintTuningDialog()
-                            2 -> showFooterEditorDialog()
-                            3 -> showHeaderEditorDialog()
-                            // 4 -> showFrameTemplateDialog()  // Commented out for now
-                            4 -> {
+                            0 -> showPrintTuningDialog()
+                            1 -> showFooterEditorDialog()
+                            2 -> showHeaderEditorDialog()
+                            3 -> {
                                 getPrefs().edit().putString(PREF_PRINT_TRANSPORT, "usb").apply()
                                 promptSelectUsbPrinter()
                             }
-                            5 -> {
-                                // Toggle QR code enabled/disabled
+                            4 -> {
                                 val currentValue = getPrefs().getBoolean(PREF_QR_CODE_ENABLED, true)
                                 getPrefs().edit().putBoolean(PREF_QR_CODE_ENABLED, !currentValue).apply()
                                 Toast.makeText(
@@ -8107,9 +8309,7 @@ class PhotoPreviewActivity : AppCompatActivity() {
                                     Toast.LENGTH_SHORT
                                 ).show()
                             }
-                            6 -> showPrintCopiesDialog()
-                            7 -> showAboutDialog()
-                            // 4 -> selectTransportDialog() // Commented out
+                            5 -> showPrintCopiesDialog()
                         }
                     } catch (e: Exception) {
                         e.printStackTrace()
@@ -8120,26 +8320,6 @@ class PhotoPreviewActivity : AppCompatActivity() {
         } catch (e: Exception) {
             e.printStackTrace()
             Toast.makeText(this, "Error opening options: ${e.message}", Toast.LENGTH_SHORT).show()
-        }
-    }
-
-    private fun showAboutDialog() {
-        try {
-            val message = """
-                App Name: ${getString(R.string.app_name)}
-                Developer: Lance Amiel Samaniego
-                Website: https://lancesamaniego.xyz
-                Version: 2.0
-            """.trimIndent()
-
-            AlertDialog.Builder(this)
-                .setTitle("About")
-                .setMessage(message)
-                .setPositiveButton("OK", null)
-                .show()
-        } catch (e: Exception) {
-            e.printStackTrace()
-            Toast.makeText(this, "Error showing about dialog: ${e.message}", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -8456,9 +8636,10 @@ class PhotoPreviewActivity : AppCompatActivity() {
         // Load and prepare preview on background thread to avoid ANR
         GlobalScope.launch(Dispatchers.IO) {
             val selphyQuickId = intent.getIntExtra(PhotoModeSelectionActivity.EXTRA_CANON_SELPHY_LAYOUT_ID, 0)
+            val isSelphyLayout = CanonSelphyLayoutRegistry.isSelphyLayoutId(selphyQuickId)
             // Selphy: EXIF only (compose applies [mirrorImage] once). Receipt: keep existing decode mirror.
             val displayBitmap: Bitmap? = firstPath?.let {
-                if (selphyQuickId in 1..12) {
+                if (isSelphyLayout) {
                     BitmapUtils.decodeBitmapWithExifOrientation(it, mirrorHorizontally = false, globalMirror = false)
                 } else {
                     decodeBitmapWithExifOrientation(it, mirrorHorizontally = true)
@@ -8467,10 +8648,12 @@ class PhotoPreviewActivity : AppCompatActivity() {
             if (displayBitmap != null) {
                 val rotatedBitmap = displayBitmap
 
-                val targetRatio = if (selphyQuickId in 1..12) {
-                    CanonSelphyGeometry.dualStripCellAspectRatioForTemplate(selphyQuickId)
-                } else {
-                    8f / 11f
+                val targetRatio = when {
+                    CanonSelphyLayoutRegistry.isCustomLayoutId(selphyQuickId) ->
+                        SelphyCustomLayoutStore.firstSlotAspectRatio(this@PhotoPreviewActivity, selphyQuickId)
+                    isSelphyLayout ->
+                        CanonSelphyGeometry.dualStripCellAspectRatioForTemplate(selphyQuickId)
+                    else -> 8f / 11f
                 }
 
                 val bmpW = rotatedBitmap.width
@@ -8486,13 +8669,13 @@ class PhotoPreviewActivity : AppCompatActivity() {
                 val cropX = (bmpW - cropW) / 2
                 val cropY = (bmpH - cropH) / 2
                 val croppedNeutral = Bitmap.createBitmap(rotatedBitmap, cropX, cropY, cropW, cropH)
-                if (selphyQuickId in 1..12) {
+                if (isSelphyLayout) {
                     selphyUnfilteredCrop = croppedNeutral
                 }
 
                 val filteredNeutral =
-                    if (selphyQuickId in 1..12) applySelphyPhotoFilter(croppedNeutral) else croppedNeutral
-                val croppedBitmap = if (selphyQuickId in 1..12) {
+                    if (isSelphyLayout) applySelphyPhotoFilter(croppedNeutral) else croppedNeutral
+                val croppedBitmap = if (isSelphyLayout) {
                     if (mirrorImage) {
                         try {
                             val m = Matrix().apply {
@@ -8518,8 +8701,9 @@ class PhotoPreviewActivity : AppCompatActivity() {
                 }
 
                 val selectedCount = intent.getIntExtra("numPhotos", 1)
-                if (selphyQuickId in 1..12 && photoPaths != null) {
-                    val need = CanonSelphyLayoutRegistry.boothMapping(selphyQuickId).photoCount
+                if (isSelphyLayout && photoPaths != null) {
+                    val need = CanonSelphyLayoutRegistry.photoCount(this@PhotoPreviewActivity, selphyQuickId)
+                        .coerceAtLeast(1)
                     val sourcesQ = mutableListOf<Bitmap?>()
                     for (i in 0 until need) {
                         val p = photoPaths.getOrNull(i)
@@ -8529,6 +8713,7 @@ class PhotoPreviewActivity : AppCompatActivity() {
                     }
                     canonSelphyPhotoSources = sourcesQ
                     val quickBmpRaw = CanonSelphyTemplateCompositor.compose(
+                        this@PhotoPreviewActivity,
                         selphyQuickId,
                         72,
                         sourcesQ,
@@ -8604,7 +8789,6 @@ class PhotoPreviewActivity : AppCompatActivity() {
                         val scaled = Bitmap.createScaledBitmap(items[i], cellW, cellH, true)
                         gc.drawBitmap(scaled, null, rects[i], null)
                     }
-                    runOnUiThread { imageView.setImageBitmap(gridBmp) }
                 } else if (layoutMode == "duo" && photoPaths != null && photoPaths.size >= 2) {
                     // Crop each portrait source to landscape aspect so they stack nicely (mirrored by default)
                     val rawTop = decodeBitmapWithExifOrientation(photoPaths[0], mirrorHorizontally = true) ?: croppedBitmap
@@ -8629,7 +8813,6 @@ class PhotoPreviewActivity : AppCompatActivity() {
                         val scaled = Bitmap.createScaledBitmap(bitmaps[i], cellW, cellH, true)
                         gc.drawBitmap(scaled, null, rects[i], null)
                     }
-                    runOnUiThread { imageView.setImageBitmap(gridBmp) }
                 } else if (layoutMode == "trio" && photoPaths != null && photoPaths.size >= 3) {
                     val b1raw = decodeBitmapWithExifOrientation(photoPaths[0], mirrorHorizontally = true) ?: croppedBitmap
                     val b2raw = decodeBitmapWithExifOrientation(photoPaths[1], mirrorHorizontally = true) ?: croppedBitmap
@@ -8656,7 +8839,6 @@ class PhotoPreviewActivity : AppCompatActivity() {
                         val scaled = Bitmap.createScaledBitmap(bitmaps[i], cellW, cellH, true)
                         gc.drawBitmap(scaled, null, rects[i], null)
                     }
-                    runOnUiThread { imageView.setImageBitmap(gridBmp) }
                 } else if (layoutMode == "4x2" && photoPaths != null && photoPaths.size >= 4) {
                     val previewW = 1000
                     // 4x2 preview height set to 170mm-equivalent here for consistency
@@ -8680,8 +8862,6 @@ class PhotoPreviewActivity : AppCompatActivity() {
                         gc.drawBitmap(scaled, null, rect1, null)
                         gc.drawBitmap(scaled, null, rect2, null)
                     }
-                    // Temporary preview - will be replaced below
-                    runOnUiThread { imageView.setImageBitmap(gridBmp) }
                 } else if (layoutMode == "single") {
                     // Solo: use same aspect ratio logic as print composition
                     val previewW = 1000
@@ -8710,18 +8890,14 @@ class PhotoPreviewActivity : AppCompatActivity() {
                     val top = (previewH - scaledHeight) / 2
                     val rect = android.graphics.Rect(left, top, left + scaledWidth, top + scaledHeight)
                     gc.drawBitmap(Bitmap.createScaledBitmap(croppedBitmap, scaledWidth, scaledHeight, true), null, rect, null)
-                    // Temporary preview - will be replaced below
-                    runOnUiThread { imageView.setImageBitmap(soloBmp) }
-                } else {
-                    // Temporary preview - will be replaced below
-                    runOnUiThread { imageView.setImageBitmap(croppedBitmap) }
                 }
+                // Receipt mode: no raw placeholder is shown; the guest sees only the final composite.
 
                 val dateFormat = java.text.SimpleDateFormat("MM-dd-yy", java.util.Locale.getDefault())
                 val dateString = dateFormat.format(java.util.Date())
                 // Save data for thermal / Selphy composition
                 // Selphy: unfiltered-neutral + filter (compose applies mirror). Receipt: keep prior crop bitmap.
-                printCroppedBitmap = if (selphyQuickId in 1..12) filteredNeutral else croppedBitmap
+                printCroppedBitmap = if (isSelphyLayout) filteredNeutral else croppedBitmap
                 printDateText = dateString
 
                 // Show "Preparing Preview" on main thread (this block runs on IO thread when coming from proceed/capture)
@@ -9206,6 +9382,7 @@ class PhotoPreviewActivity : AppCompatActivity() {
                     // This keeps the main preview clean without the QR code
 
                     // Create a separate composition for gallery save (logo on top, 5mm margins)
+                    galleryParams = GalleryParams(layoutMode, targetDpi, frameWidth, contentHeightPx, tailPx)
                     val galleryBitmap = createGalleryComposition(croppedBitmap, layoutMode, targetDpi, frameWidth, contentHeightPx, tailPx)
 
                     // Store gallery bitmap for upload
@@ -9749,6 +9926,26 @@ class PhotoPreviewActivity : AppCompatActivity() {
             }
         }
 
+        // Printing page background chosen from the gallery
+        if (requestCode == SelphyPrintingOverlay.REQUEST_PICK_BG && resultCode == RESULT_OK && data != null) {
+            val uri: Uri? = data.data
+            if (uri != null) {
+                try {
+                    val bitmap = MediaStore.Images.Media.getBitmap(contentResolver, uri)
+                    val savedPath = saveImageToInternalStorage(bitmap, "printing")
+                    if (savedPath != null) {
+                        bgPrefs.edit().putString(SelphyPrintingOverlay.PREF_BG, savedPath).apply()
+                        (printingProgressOverlay as? SelphyPrintingOverlay)?.loadBackground()
+                        Toast.makeText(this, R.string.selphy_printing_bg_updated, Toast.LENGTH_SHORT).show()
+                    } else {
+                        Toast.makeText(this, "Error saving image", Toast.LENGTH_SHORT).show()
+                    }
+                } catch (e: Exception) {
+                    Toast.makeText(this, "Error loading image: ${e.message}", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+
         // Handle background image selection
         if (requestCode == 1004 && resultCode == RESULT_OK && data != null) {
             val selectedImageUri: Uri? = data.data
@@ -9790,8 +9987,10 @@ class PhotoPreviewActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        testPrintHandler.removeCallbacksAndMessages(null)
         SelphySystemPrintHelper.stopWatching()
         dismissPrintingProgressOverlay()
+        releasePrintIdle()
         super.onDestroy()
     }
 

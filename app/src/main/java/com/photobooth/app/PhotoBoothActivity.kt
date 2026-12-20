@@ -23,6 +23,8 @@ import java.util.Locale
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import android.graphics.BitmapFactory
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.widget.ImageView
 import android.view.LayoutInflater
 import android.content.Intent
@@ -1305,9 +1307,11 @@ class PhotoBoothActivity : AppCompatActivity() {
 
     private fun enterCustomProceedAdjust(reloadAllCrops: Boolean) {
         layoutCustomSlots(fullFrame = false)
-        findViewById<FrameLayout>(R.id.gridContainer)?.setBackgroundColor(
-            SelphyCustomTemplateStore.activeDesignBackgroundColor(this, canonSelphyLayoutId)
-        )
+        findViewById<FrameLayout>(R.id.gridContainer)?.background = GradientDrawable().apply {
+            setColor(SelphyCustomTemplateStore.activeDesignBackgroundColor(this@PhotoBoothActivity, canonSelphyLayoutId))
+            val strokePx = (3f * resources.displayMetrics.density).toInt().coerceAtLeast(3)
+            setStroke(strokePx, Color.BLACK)
+        }
         for (slot in 0 until 8) {
             findViewById<PreviewView>(
                 resources.getIdentifier("previewView${slot + 1}", "id", packageName)

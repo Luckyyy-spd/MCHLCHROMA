@@ -60,8 +60,10 @@ object SelphyDirectPrint {
     }
 
     /**
-     * Prints [copies] postcards. [onProblem] reports printer problems (no paper, jam) that the
-     * booth waits out once a photo is already queued; [onFailed] means nothing more will print.
+     * Prints [copies] postcards one sheet at a time. Each sheet is waited out before the next
+     * job is opened — queuing the next copy while the SELPHY is still busy drops later copies.
+     * [onCopyProgress] reports the 1-based copy about to start. [onProblem] reports printer
+     * problems (no paper, jam) once a photo is already queued; [onFailed] means nothing more will print.
      */
     fun launch(
         activity: AppCompatActivity,
@@ -70,16 +72,32 @@ object SelphyDirectPrint {
         onCompleted: () -> Unit,
         onProblem: (String) -> Unit,
         onFailed: (String) -> Unit,
+        onProblemCleared: () -> Unit = {},
+        onCopyProgress: (current: Int, total: Int) -> Unit = { _, _ -> },
     ): Job {
         val host = host(activity)
         val optimize = isOptimizeEnabled(activity)
+        val total = copies.coerceAtLeast(1)
         return activity.lifecycleScope.launch {
             try {
                 withContext(Dispatchers.IO) {
                     val checkCancelled = { ensureActive() }
                     val jpeg = preparePostcardJpeg(bitmap)
                     val reportProblem: (String) -> Unit = { message -> activity.runOnUiThread { onProblem(message) } }
-                    runJob(SelphyCpnpClient(host), jpeg, copies.coerceAtLeast(1), optimize, checkCancelled, reportProblem)
+                    val reportCleared: () -> Unit = { activity.runOnUiThread { onProblemCleared() } }
+                    val reportCopy: (Int) -> Unit = { current ->
+                        activity.runOnUiThread { onCopyProgress(current, total) }
+                    }
+                    runJob(
+                        SelphyCpnpClient(host),
+                        jpeg,
+                        total,
+                        optimize,
+                        checkCancelled,
+                        reportProblem,
+                        reportCleared,
+                        reportCopy,
+                    )
                 }
                 onCompleted()
             } catch (e: CancellationException) {
@@ -98,22 +116,27 @@ object SelphyDirectPrint {
         optimize: Boolean,
         checkCancelled: () -> Unit,
         onProblem: (String) -> Unit,
+        onProblemCleared: () -> Unit,
+        onCopy: (Int) -> Unit,
     ) {
         val first = client.status()
         first.problemMessage()?.let { throw SelphyCpnpException(it, first.errorCode) }
         if (!first.jpegSupported) throw SelphyCpnpException("This SELPHY does not accept JPEG photos over Wi-Fi.")
         for (copy in 1..copies) {
+            onCopy(copy)
             // Before the first copy nothing is queued yet, so a problem fails the print instead of waiting.
-            waitUntilIdle(client, checkCancelled, if (copy == 1) null else onProblem)
+            waitUntilIdle(client, checkCancelled, if (copy == 1) null else onProblem, onProblemCleared)
             client.printPostcard(jpeg, POSTCARD_WIDTH, POSTCARD_HEIGHT, optimize, checkCancelled)
+            // Finish this sheet before opening the next job — SELPHY only holds one CPNP job.
+            waitForSheet(client, checkCancelled, onProblem, onProblemCleared)
         }
-        waitForSheet(client, checkCancelled, onProblem)
     }
 
     private fun waitUntilIdle(
         client: SelphyCpnpClient,
         checkCancelled: () -> Unit,
         onProblem: ((String) -> Unit)?,
+        onProblemCleared: () -> Unit = {},
     ) {
         val deadline = System.currentTimeMillis() + PROBLEM_WAIT_MS
         var lastReply = System.currentTimeMillis()
@@ -128,6 +151,7 @@ object SelphyDirectPrint {
             }
             if (st != null) {
                 val problem = st.problemMessage()
+                if (problem == null && lastProblem != null) onProblemCleared()
                 when {
                     problem != null && onProblem == null -> throw SelphyCpnpException(problem, st.errorCode)
                     problem != null -> if (problem != lastProblem) onProblem?.invoke(problem)
@@ -143,7 +167,12 @@ object SelphyDirectPrint {
     }
 
     /** The queued sheet prints after the session closes: wait for busy, then idle again. */
-    private fun waitForSheet(client: SelphyCpnpClient, checkCancelled: () -> Unit, onProblem: (String) -> Unit) {
+    private fun waitForSheet(
+        client: SelphyCpnpClient,
+        checkCancelled: () -> Unit,
+        onProblem: (String) -> Unit,
+        onProblemCleared: () -> Unit,
+    ) {
         val busyDeadline = System.currentTimeMillis() + BUSY_APPEAR_MS
         while (System.currentTimeMillis() < busyDeadline) {
             checkCancelled()
@@ -155,7 +184,7 @@ object SelphyDirectPrint {
             if (st != null && (!st.isIdle || st.problemMessage() != null)) break
             Thread.sleep(500)
         }
-        waitUntilIdle(client, checkCancelled, onProblem)
+        waitUntilIdle(client, checkCancelled, onProblem, onProblemCleared)
     }
 
     /** Fits the composed 4R page onto the CP1500 postcard sheet as a baseline JPEG. */

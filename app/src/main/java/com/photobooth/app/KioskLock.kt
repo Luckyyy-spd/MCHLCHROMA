@@ -1,7 +1,9 @@
 package com.photobooth.app
 
 import android.app.Activity
+import android.app.ActivityManager
 import android.content.Context
+import android.os.Build
 import android.content.Intent
 import android.text.InputType
 import android.widget.EditText
@@ -23,11 +25,52 @@ object KioskLock {
     @Volatile
     private var pendingAdminOnOk: (() -> Unit)? = null
 
+    /**
+     * Once we successfully call [Activity.startLockTask] in this process, skip further calls.
+     * Android shows its "screen is pinned" system popup on every startLockTask; Home resumes after
+     * every guest session, and some devices report lock-task as inactive during that resume even
+     * though the app is still pinned — which would re-trigger the popup without this latch.
+     */
+    @Volatile
+    private var lockTaskStartedThisProcess = false
+
+    /**
+     * Pins the app. Safe to call from every [HomeActivity.onResume]: after the first pin in this
+     * process it is a no-op so the system popup does not keep appearing.
+     */
     fun applyLockTask(activity: Activity) {
-        if (!OperatorSettings.isKioskLockEnabled(activity)) return
+        if (!OperatorSettings.isKioskLockEnabled(activity)) {
+            lockTaskStartedThisProcess = false
+            return
+        }
+        if (lockTaskStartedThisProcess) return
+        if (isLockTaskActive(activity)) {
+            lockTaskStartedThisProcess = true
+            return
+        }
         try {
             activity.startLockTask()
+            lockTaskStartedThisProcess = true
         } catch (_: Exception) {
+        }
+    }
+
+    /** Clears the process latch after the operator turns kiosk lock off or exits the app. */
+    fun clearLockTaskLatch() {
+        lockTaskStartedThisProcess = false
+    }
+
+    private fun isLockTaskActive(activity: Activity): Boolean {
+        val am = activity.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager ?: return false
+        return try {
+            if (Build.VERSION.SDK_INT >= 23) {
+                am.lockTaskModeState != ActivityManager.LOCK_TASK_MODE_NONE
+            } else {
+                @Suppress("DEPRECATION")
+                am.isInLockTaskMode
+            }
+        } catch (_: Exception) {
+            false
         }
     }
 
@@ -199,6 +242,7 @@ object KioskLock {
 
     private fun exitApp(activity: AppCompatActivity) {
         setPinFails(activity, 0)
+        clearLockTaskLatch()
         try {
             activity.stopLockTask()
         } catch (_: Exception) {

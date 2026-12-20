@@ -58,6 +58,8 @@ object SessionIdleWatchdog : Application.ActivityLifecycleCallbacks {
         if (activity.isFinishing || activity.isDestroyed) return
         if (!isGuestSession(activity)) return
         if (holdCount > 0) return
+        // Never interrupt an active print / QR wait — multi-copy jobs exceed the idle timeout.
+        if (activity is PhotoPreviewActivity && activity.isPrintFlowBlockingIdle()) return
         holdCount = 0
         handler.removeCallbacks(fireIdle)
         val intent = Intent(activity, HomeActivity::class.java).apply {

@@ -48,11 +48,19 @@ class SettingsActivity : AppCompatActivity() {
             modeSubtitle(),
             modeValue(),
         ) { showModeDialog() }
-        addSwitchRow(
-            getString(R.string.settings_test_mode_title),
-            getString(R.string.settings_test_mode_subtitle),
-            OperatorSettings.isTestMode(this),
-        ) { OperatorSettings.setTestMode(this, it) }
+        if (OperatorSettings.TEST_MODE_AVAILABLE) {
+            addSwitchRow(
+                getString(R.string.settings_test_mode_title),
+                getString(R.string.settings_test_mode_subtitle),
+                OperatorSettings.isTestMode(this),
+            ) { OperatorSettings.setTestMode(this, it) }
+        }
+        val waitingUploads = QrUploadQueue.pendingCount(this)
+        addRow(
+            "Upload queue",
+            "Photos behind guest QR codes: progress, errors, retry",
+            if (waitingUploads == 0) "All uploaded" else "$waitingUploads waiting",
+        ) { startActivity(Intent(this, UploadQueueActivity::class.java)) }
         addRow(
             getString(R.string.settings_idle_title),
             getString(R.string.settings_idle_subtitle),
@@ -74,7 +82,11 @@ class SettingsActivity : AppCompatActivity() {
             OperatorSettings.isKioskLockEnabled(this),
         ) { enabled ->
             OperatorSettings.setKioskLockEnabled(this, enabled)
-            if (enabled) KioskLock.applyLockTask(this) else {
+            if (enabled) {
+                KioskLock.clearLockTaskLatch()
+                KioskLock.applyLockTask(this)
+            } else {
+                KioskLock.clearLockTaskLatch()
                 try {
                     stopLockTask()
                 } catch (_: Exception) {
@@ -697,7 +709,7 @@ class SettingsActivity : AppCompatActivity() {
             App Name: ${getString(R.string.app_name)}
             Developer: Lance Amiel Samaniego
             Website: https://lancesamaniego.xyz
-            Version: 3.0
+            Version: CHROMA
         """.trimIndent()
         AlertDialog.Builder(this)
             .setTitle(R.string.settings_about_title)

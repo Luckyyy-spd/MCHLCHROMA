@@ -103,7 +103,30 @@ object CanonSelphyLayoutRegistry {
         entry(id)?.let { "Layout ${editorChooserDisplayNumber(id)}" } ?: "Layout $id"
 
     fun chooserDisplayLabel(ctx: Context, id: Int): String =
-        SelphyCustomLayoutStore.find(ctx, id)?.name ?: chooserDisplayLabel(id)
+        SelphyCustomLayoutStore.find(ctx, id)?.name
+            ?: builtInNameOverride(ctx, id)
+            ?: chooserDisplayLabel(id)
+
+    private const val BUILTIN_NAMES_PREFS = "selphy_builtin_layout_names"
+
+    private fun builtInNameKey(id: Int) = "name_$id"
+
+    fun builtInNameOverride(ctx: Context, id: Int): String? {
+        if (!isBuiltInLayoutId(id)) return null
+        return ctx.getSharedPreferences(BUILTIN_NAMES_PREFS, Context.MODE_PRIVATE)
+            .getString(builtInNameKey(id), null)
+            ?.takeIf { it.isNotBlank() }
+    }
+
+    /** Blank [newName] restores the default "Layout N" label. */
+    fun renameBuiltIn(ctx: Context, id: Int, newName: String): Boolean {
+        if (!isBuiltInLayoutId(id)) return false
+        val trimmed = newName.trim()
+        ctx.getSharedPreferences(BUILTIN_NAMES_PREFS, Context.MODE_PRIVATE).edit().apply {
+            if (trimmed.isEmpty()) remove(builtInNameKey(id)) else putString(builtInNameKey(id), trimmed)
+        }.apply()
+        return true
+    }
 
     /** Default preview thumbnail in `drawable/` or `assets/` for chooser-visible layouts. */
     fun chooserDefaultPreviewAssetFile(id: Int): String? = when (id) {
